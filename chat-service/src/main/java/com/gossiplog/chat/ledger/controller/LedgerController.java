@@ -49,7 +49,7 @@ public class LedgerController {
             @AuthenticatedUser String userId,
             @RequestHeader(value = AuthHeaders.X_USERNAME, required = false) String username,
             @RequestBody CreateBookRequest request) {
-        return ResponseEntity.ok(ApiResponse.ok(service.create(userId, username, request)));
+        return ResponseEntity.ok(ApiResponse.ok(service.create(userId, AuthHeaders.decodeUsername(username), request)));
     }
 
     @RequireAuth
@@ -58,7 +58,7 @@ public class LedgerController {
             @AuthenticatedUser String userId,
             @RequestHeader(value = AuthHeaders.X_USERNAME, required = false) String username,
             @RequestBody JoinRequest request) {
-        return ResponseEntity.ok(ApiResponse.ok(service.join(userId, username, request)));
+        return ResponseEntity.ok(ApiResponse.ok(service.join(userId, AuthHeaders.decodeUsername(username), request)));
     }
 
     @RequireAuth

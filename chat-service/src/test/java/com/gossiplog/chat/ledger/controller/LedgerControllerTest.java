@@ -113,7 +113,8 @@ class LedgerControllerTest {
     void join_passesUsername() throws Exception {
         when(service.join(eq(USER), eq("민호"), any(JoinRequest.class))).thenReturn(sampleMonth());
 
-        mockMvc.perform(post("/api/ledger/join").header("X-User-Id", USER).header("X-Username", "민호")
+        // 게이트웨이는 X-Username을 URL 인코딩해서 넘긴다.
+        mockMvc.perform(post("/api/ledger/join").header("X-User-Id", USER).header("X-Username", "%EB%AF%BC%ED%98%B8")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"inviteCode\":\"abcd2345\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.month").value("2026-12"));

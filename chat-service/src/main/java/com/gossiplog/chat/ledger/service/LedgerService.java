@@ -117,12 +117,13 @@ public class LedgerService {
                 .filter(m -> m.getUserId() == null)
                 .findFirst()
                 .orElseThrow(LedgerService::bookFull);
-        seat.setUserId(userId);
-        seat.setDisplayName(displayName(username));
-        seat.setJoinedAt(clock.instant());
+        int claimed;
         try {
-            memberRepository.saveAndFlush(seat);
+            claimed = memberRepository.claimSeat(seat.getId(), userId, displayName(username), clock.instant());
         } catch (DataIntegrityViolationException e) {
+            throw alreadyInBook();
+        }
+        if (claimed == 0) {
             throw bookFull();
         }
         return month(userId, null);
@@ -135,6 +136,10 @@ public class LedgerService {
         me.setJoinedAt(null);
         me.setDisplayName(EMPTY_SEAT_NAME);
         memberRepository.save(me);
+        // 나간 사람이 옛 코드로 다시 들어오지 못하게 코드를 바꾼다.
+        LedgerBook book = bookRepository.findById(me.getBookId()).orElseThrow(LedgerException::notFound);
+        book.setInviteCode(newInviteCode());
+        bookRepository.save(book);
     }
 
     // ───────── 조회 ─────────
@@ -220,8 +225,10 @@ public class LedgerService {
             return;
         }
         boolean ownerChange = p.ownerSeat() != null || Boolean.TRUE.equals(p.clearOwner());
-        if (item.isOther() && (Boolean.TRUE.equals(p.archived()) || ownerChange)) {
-            throw LedgerException.validation("기타 항목은 보관하거나 담당을 정할 수 없다");
+        boolean shapeChange = p.kind() != null || p.fixedAmount() != null
+                || Boolean.TRUE.equals(p.clearFixedAmount()) || p.dueDay() != null;
+        if (item.isOther() && (Boolean.TRUE.equals(p.archived()) || ownerChange || shapeChange)) {
+            throw LedgerException.validation("기타 항목은 이름만 바꿀 수 있다");
         }
         if (p.name() != null) {
             item.setName(validName(p.name()));
@@ -254,7 +261,7 @@ public class LedgerService {
     public EntryView addEntry(String userId, EntryInput in) {
         LedgerMember me = member(userId);
         validateEntry(in);
-        LedgerItem item = ownItem(me.getBookId(), in.itemId());
+        LedgerItem item = activeItem(me.getBookId(), in.itemId());
         int payer = in.payerSeat() != null ? in.payerSeat() : defaultPayer(item, me.getSeat());
         LedgerEntry entry = entryRepository.save(new LedgerEntry(null, me.getBookId(), item.getId(), payer,
                 item.getOwnerSeat(), in.amount(), in.spentOn(), blankToNull(in.memo()), userId, clock.instant()));
@@ -266,7 +273,7 @@ public class LedgerService {
         LedgerMember me = member(userId);
         LedgerEntry entry = ownEntry(me.getBookId(), entryId);
         validateEntry(in);
-        LedgerItem item = ownItem(me.getBookId(), in.itemId());
+        LedgerItem item = item(me.getBookId(), in.itemId(), entry.getItemId());
         if (!item.getId().equals(entry.getItemId())) {
             entry.setItemId(item.getId());
             entry.setOwnerSeat(item.getOwnerSeat());
@@ -298,6 +305,20 @@ public class LedgerService {
         return itemRepository.findById(itemId)
                 .filter(i -> i.getBookId().equals(bookId))
                 .orElseThrow(LedgerException::notFound);
+    }
+
+    /** 보관한 항목에는 새 기록을 넣지 않는다. */
+    private LedgerItem activeItem(Long bookId, Long itemId) {
+        LedgerItem item = ownItem(bookId, itemId);
+        if (item.isArchived()) {
+            throw LedgerException.validation("보관한 항목에는 기록할 수 없다");
+        }
+        return item;
+    }
+
+    /** 기록 수정: 원래 항목이면 보관됐어도 그대로 두고, 다른 항목으로 옮길 때만 보관 여부를 본다. */
+    private LedgerItem item(Long bookId, Long itemId, Long currentItemId) {
+        return itemId.equals(currentItemId) ? ownItem(bookId, itemId) : activeItem(bookId, itemId);
     }
 
     private LedgerEntry ownEntry(Long bookId, long entryId) {

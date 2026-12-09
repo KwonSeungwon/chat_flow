@@ -281,8 +281,38 @@ class LedgerServiceTest {
         MonthView after = service.month(A, null);
         assertThat(after.members().get(1).joined()).isFalse();
         assertThat(total(after, 2)).isEqualTo(30_000L);
-        assertThat(service.join(C, "철수", new JoinRequest(view.inviteCode())).mySeat()).isEqualTo(2);
+        assertThatThrownBy(() -> service.join(C, "철수", new JoinRequest(view.inviteCode())))
+                .hasFieldOrPropertyWithValue("code", "INVITE_NOT_FOUND");
+        assertThat(after.inviteCode()).isNotEqualTo(view.inviteCode());
+        assertThat(service.join(C, "철수", new JoinRequest(after.inviteCode())).mySeat()).isEqualTo(2);
         assertThat(service.create(B, "민호", new CreateBookRequest(List.of())).mySeat()).isEqualTo(1);
+    }
+
+    @Test
+    void archivedItemRejectsNewEntries() {
+        MonthView view = createDefault();
+        long groceries = item(view, "장보기").id();
+        EntryView e = service.addEntry(A, new EntryInput(item(view, "공과금").id(), 1000L, TODAY, null, null));
+        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true));
+
+        assertThat(code(() -> service.addEntry(A, new EntryInput(groceries, 1000L, TODAY, null, null))))
+                .isEqualTo(400);
+        assertThat(code(() -> service.patchEntry(A, e.id(), new EntryInput(groceries, 1000L, TODAY, null, null))))
+                .isEqualTo(400);
+        assertThat(service.month(A, null).items()).extracting(ItemView::name).doesNotContain("장보기");
+    }
+
+    @Test
+    void otherItemKindAndAmountAreFixed() {
+        MonthView view = createDefault();
+        long other = item(view, "기타").id();
+
+        assertThat(code(() -> service.patchItem(A, other,
+                new ItemPatch(null, null, null, "FIXED", null, null, null, null)))).isEqualTo(400);
+        assertThat(code(() -> service.patchItem(A, other,
+                new ItemPatch(null, null, null, null, 5000L, null, null, null)))).isEqualTo(400);
+        assertThat(code(() -> service.patchItem(A, other,
+                new ItemPatch(null, null, null, null, null, null, 5, null)))).isEqualTo(400);
     }
 
     @Test
