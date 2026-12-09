@@ -41,7 +41,7 @@ class ProdGatewayConfigTest {
                 }
             }
         }
-        assertEquals(4, checked, "chat, fcm, game, file routes");
+        assertEquals(5, checked, "chat, fcm, game, ledger, file routes");
     }
 
     @Test

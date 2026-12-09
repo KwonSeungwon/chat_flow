@@ -106,6 +106,27 @@ spring:
                 retries: 2
                 methods: GET
                 statuses: BAD_GATEWAY,GATEWAY_TIMEOUT
+        # ───────── 공동 장부 (chat-service 내 /api/ledger) ─────────
+        # Retry는 GET만 — POST(기록 추가)는 재시도하면 중복 기록 위험
+        - id: ledger-service
+          uri: ${CHAT_SERVICE_URL}
+          predicates:
+            - Path=/api/ledger/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 20
+                redis-rate-limiter.burstCapacity: 40
+                key-resolver: "#{@userKeyResolver}"
+            - name: CircuitBreaker
+              args:
+                name: ledgerCircuitBreaker
+                fallbackUri: forward:/api/fallback/ledger
+            - name: Retry
+              args:
+                retries: 2
+                methods: GET
+                statuses: BAD_GATEWAY,GATEWAY_TIMEOUT
         # ───────── WebSocket (레이트 리밋 제외 — 지속 연결) ─────────
         - id: websocket
           uri: ${CHAT_SERVICE_WS_URL}
@@ -226,6 +247,8 @@ resilience4j:
         wait-duration-in-open-state: 60s
       gameCircuitBreaker:
         base-config: default
+      ledgerCircuitBreaker:
+        base-config: default
       # File — 대용량 업로드 가능, 느림 허용
       fileCircuitBreaker:
         base-config: default
@@ -241,6 +264,8 @@ resilience4j:
       chatCircuitBreaker:
         base-config: default
       gameCircuitBreaker:
+        base-config: default
+      ledgerCircuitBreaker:
         base-config: default
       fcmCircuitBreaker:
         base-config: default
