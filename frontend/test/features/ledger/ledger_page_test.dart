@@ -87,6 +87,25 @@ void main() {
     expect(find.text('대신 낸 돈'), findsNothing);
   });
 
+  testWidgets('start view amount hints are not cut off on a phone',
+      (tester) async {
+    await _pump(tester, FakeLedgerApi());
+    final hints = find.text('금액 (선택)');
+    expect(hints, findsWidgets);
+    for (final e in hints.evaluate()) {
+      final text = e.widget as Text;
+      final painter = TextPainter(
+        text: TextSpan(
+            text: text.data,
+            style: DefaultTextStyle.of(e).style.merge(text.style)),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(e),
+      )..layout();
+      expect(e.size!.width, greaterThanOrEqualTo(painter.width - 0.5),
+          reason: 'hint is truncated');
+    }
+  });
+
   testWidgets('start view when no book', (tester) async {
     final api = FakeLedgerApi();
     await _pump(tester, api);

@@ -228,7 +228,8 @@ class _LedgerStartViewState extends ConsumerState<LedgerStartView> {
                         ],
                         style: const TextStyle(fontSize: 16),
                         decoration: const InputDecoration(
-                          hintText: '고정 금액 (선택)',
+                          // 폰 폭에서 잘리지 않게 짧게 쓴다(항목 줄에 이미 '매달 한 번'이 있다).
+                          hintText: '금액 (선택)',
                           suffixText: '원',
                           isDense: true,
                         ),
