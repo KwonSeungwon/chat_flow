@@ -380,7 +380,7 @@ class _Hero extends StatelessWidget {
   final bool showArt;
   const _Hero({required this.wide, this.showArt = true});
 
-  static const _tags = ['💬 실시간 채팅', '🏰 위키 던전', '🎓 졸업까지 8개 건물'];
+  static const _tags = ['💬 채팅', '🏰 위키 던전', '📒 공동 장부'];
 
   @override
   Widget build(BuildContext context) {
@@ -412,14 +412,23 @@ class _Hero extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  '친구랑 떠들다가, 같이 던전 깨러 가요.',
+                  '친구랑 떠들고 던전 깨고 장부도 같이 써요.',
                   style: TextStyle(color: _P.inkSoft, fontSize: 15, height: 1.4),
                 ),
                 const SizedBox(height: 14),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 8,
-                  children: [for (final t in _tags) _Pill(t)],
+                // 태그 셋은 한 줄로 둔다. 좁은 폰에서는 줄바꿈 대신 살짝 줄인다.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (i, t) in _tags.indexed) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        _Pill(t),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -672,7 +681,8 @@ class _PastelField extends StatelessWidget {
       onFieldSubmitted: onSubmit,
       validator: validator,
       cursorColor: _P.blue,
-      style: const TextStyle(color: _P.ink, fontSize: 15),
+      // 16 미만이면 iOS Safari가 입력칸을 누를 때 화면을 확대한다.
+      style: const TextStyle(color: _P.ink, fontSize: 16),
       decoration: InputDecoration(
         labelText: label,
         labelStyle: const TextStyle(color: _P.hint, fontSize: 14),
