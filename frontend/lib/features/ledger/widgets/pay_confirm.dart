@@ -17,6 +17,7 @@ Future<bool> markPaid(
   final date = defaultDateIn(view.month, container.read(ledgerTodayProvider)());
   final payer = item.ownerSeat ?? view.mySeat;
   final messenger = ScaffoldMessenger.of(context);
+  final accessible = MediaQuery.accessibleNavigationOf(context);
 
   if (item.fixedAmount == null) {
     final saved = await showDialog<bool>(
@@ -36,7 +37,8 @@ Future<bool> markPaid(
     refreshLedger(container);
     messenger.showSnackBar(SnackBar(
       content: Text('${item.name} ${won(item.fixedAmount!)} 냄'),
-      persist: false,
+      // 스크린리더 사용자는 되돌리기에 닿을 때까지 남긴다.
+      persist: accessible,
       action: SnackBarAction(
         label: '되돌리기',
         onPressed: () async {

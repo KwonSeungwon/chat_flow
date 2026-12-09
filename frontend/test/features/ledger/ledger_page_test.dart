@@ -181,6 +181,38 @@ void main() {
     expect(api.addedEntries, hasLength(1));
   });
 
+  testWidgets('badge unlocks when fresh data arrives without a paid change',
+      (tester) async {
+    final unpaid = fakeMonth(items: const [
+      ItemView(
+          id: 7,
+          name: '넷플릭스',
+          ownerSeat: 2,
+          kind: LedgerItemKind.fixed,
+          fixedAmount: 17000),
+    ]);
+    final api = FakeLedgerApi(month: unpaid);
+    await _pump(tester, api);
+    // 되돌리기 뒤처럼 다시 읽은 화면도 "아직"이다(서버는 새 객체를 준다).
+    api.monthResult = fakeMonth(items: [
+      // ignore: prefer_const_constructors
+      ItemView(
+          id: 7,
+          name: '넷플릭스',
+          ownerSeat: 2,
+          kind: LedgerItemKind.fixed,
+          fixedAmount: 17000),
+    ]);
+
+    await tester.tap(find.text('아직'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(api.addedEntries, hasLength(1));
+    await tester.tap(find.text('아직'));
+    await tester.pump();
+    expect(api.addedEntries, hasLength(2));
+  });
+
   testWidgets('reopening the ledger starts at this month', (tester) async {
     final api = FakeLedgerApi(month: _joined);
     final router = GoRouter(

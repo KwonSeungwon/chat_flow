@@ -90,6 +90,7 @@ class FakeLedgerApi implements LedgerApi {
 
   /// 설정 화면의 전체 항목. null이면 장부 화면의 항목을 돌려준다.
   List<ItemView>? itemsResult;
+  Object? itemsError;
 
   FakeLedgerApi({Object? month}) : monthResult = month;
 
@@ -155,8 +156,10 @@ class FakeLedgerApi implements LedgerApi {
   }
 
   @override
-  Future<List<ItemView>> items() async =>
-      itemsResult ?? (monthResult as MonthView?)?.items ?? const [];
+  Future<List<ItemView>> items() async {
+    if (itemsError != null) _take<Object>(itemsError);
+    return itemsResult ?? (monthResult as MonthView?)?.items ?? const [];
+  }
 
   @override
   Future<List<EntryView>> entries({String? month, int? itemId}) async {

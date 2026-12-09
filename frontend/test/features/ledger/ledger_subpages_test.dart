@@ -125,6 +125,30 @@ void main() {
     expect(api.deletedEntries, [21]);
   });
 
+  testWidgets('leaving the page commits a pending delete once', (tester) async {
+    final api = FakeLedgerApi(month: fakeMonth())..entriesResult = _entries;
+    await _pump(tester, api, '/ledger/item/3');
+
+    await tester.drag(find.text('45,000원'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(api.deletedEntries, isEmpty);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(api.deletedEntries, [21]);
+
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(api.deletedEntries, [21]);
+  });
+
+  testWidgets('settings says so when all items cannot load', (tester) async {
+    final api = FakeLedgerApi(month: fakeMonth())
+      ..itemsError = LedgerApiException('OFFLINE');
+    await _pump(tester, api, '/ledger/settings');
+    expect(find.textContaining('보관한 항목을 불러오지 못했다'), findsOneWidget);
+  });
+
   testWidgets('archived item hides its add button', (tester) async {
     final items = [
       for (final i in fakeItems)

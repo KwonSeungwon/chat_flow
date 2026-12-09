@@ -143,6 +143,22 @@ class _Settings extends ConsumerWidget {
           ),
         const SizedBox(height: 20),
         Text('항목', style: heading),
+        if (ref.watch(ledgerItemsProvider).hasError)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('보관한 항목을 불러오지 못했다. 이번 달 항목만 보인다.',
+                      style: TextStyle(color: scheme.error, fontSize: 13)),
+                ),
+                TextButton(
+                  onPressed: () => ref.invalidate(ledgerItemsProvider),
+                  child: const Text('다시 시도'),
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 4),
         Divider(color: rule, height: 1),
         for (final item

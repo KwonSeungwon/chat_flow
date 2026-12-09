@@ -313,6 +313,7 @@ class _ItemRow extends StatelessWidget {
               const SizedBox(width: 12),
               if (item.isFixed)
                 _PaidBadge(
+                  item: item,
                   paid: item.paid,
                   onTap: item.paid
                       ? () async {
@@ -340,8 +341,11 @@ class _ItemRow extends StatelessWidget {
 
 /// 고정비 납부 배지. 냈으면 인주색 도장, 아직이면 빈 칸. 따로 누르는 영역이다.
 class _PaidBadge extends StatefulWidget {
-  const _PaidBadge({required this.paid, required this.onTap});
+  const _PaidBadge(
+      {required this.item, required this.paid, required this.onTap});
 
+  /// 다시 읽어 새 객체가 오면 진행 중 잠금을 푼다.
+  final ItemView item;
   final bool paid;
 
   /// 기록을 남겼으면 true. 그때는 배지가 "냄"으로 바뀔 때까지 탭을 막는다.
@@ -365,7 +369,7 @@ class _PaidBadgeState extends State<_PaidBadge>
     try {
       recorded = await widget.onTap();
     } finally {
-      // 기록했으면 다시 읽은 화면이 "냄"으로 바뀔 때 풀린다(didUpdateWidget).
+      // 기록했으면 다시 읽은 데이터가 올 때 풀린다(didUpdateWidget).
       if (mounted && !recorded) _busy = false;
     }
   }
@@ -380,7 +384,7 @@ class _PaidBadgeState extends State<_PaidBadge>
   @override
   void didUpdateWidget(_PaidBadge old) {
     super.didUpdateWidget(old);
-    if (old.paid != widget.paid) _busy = false;
+    if (!identical(old.item, widget.item)) _busy = false;
     // 방금 "냄"이 됐을 때만 도장을 찍는다.
     if (!old.paid && widget.paid && !MediaQuery.of(context).disableAnimations) {
       _press.forward(from: 0);
