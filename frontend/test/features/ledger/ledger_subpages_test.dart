@@ -142,6 +142,39 @@ void main() {
     expect(api.deletedEntries, [21]);
   });
 
+  testWidgets('leaving with two pending deletes commits both', (tester) async {
+    final api = FakeLedgerApi(month: fakeMonth())..entriesResult = _entries;
+    await _pump(tester, api, '/ledger/item/3');
+
+    await tester.drag(find.text('45,000원'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('23,000원'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(api.deletedEntries, unorderedEquals([21, 20]));
+
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(api.deletedEntries, hasLength(2));
+  });
+
+  testWidgets('screen reader: leaving commits the delete without errors',
+      (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(accessibleNavigation: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final api = FakeLedgerApi(month: fakeMonth())..entriesResult = _entries;
+    await _pump(tester, api, '/ledger/item/3');
+
+    await tester.drag(find.text('45,000원'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(api.deletedEntries, [21]);
+  });
+
   testWidgets('settings says so when all items cannot load', (tester) async {
     final api = FakeLedgerApi(month: fakeMonth())
       ..itemsError = LedgerApiException('OFFLINE');

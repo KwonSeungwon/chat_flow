@@ -21,43 +21,33 @@ class _ItemEntriesPageState extends ConsumerState<ItemEntriesPage> {
   /// 밀어서 지운 기록. 다시 읽기 전까지 목록에서 바로 뺀다.
   final _hidden = <int>{};
 
-  /// 아직 서버에 보내지 않은 삭제가 있으면 그 스낵바를 띄운 메신저.
-  ScaffoldMessengerState? _pendingMessenger;
-  int _pending = 0;
+  /// 지웠지만 아직 서버에 보내지 않은 기록. 값은 그 삭제를 확정하는 함수다.
+  final _pending = <int, Future<void> Function()>{};
 
   @override
   void dispose() {
-    // 화면을 떠나면 기다리던 삭제를 바로 확정한다. 다시 들어왔을 때 지운 기록이
-    // 되살아나 보이거나, 고치는 사이에 지워지는 일을 막는다.
-    if (_pending > 0) _pendingMessenger?.hideCurrentSnackBar();
+    // 화면을 떠나면 기다리던 삭제를 바로 보낸다. 스낵바는 건드리지 않는다
+    // (다른 화면의 스낵바일 수 있다). 다시 들어왔을 때 지운 기록이 되살아나
+    // 보이거나, 고치는 사이에 지워지는 일을 막는다.
+    for (final commit in _pending.values.toList()) {
+      commit();
+    }
     super.dispose();
   }
 
-  /// 목록에서 먼저 빼고, 되돌리기 스낵바가 그냥 닫히면 그때 서버에서 지운다.
-  /// 다시 만들지 않으니 담당자 스냅샷과 보관 항목 기록이 그대로 남는다.
+  /// 목록에서 먼저 빼고, 되돌리기 스낵바가 그냥 닫히거나 화면을 떠나면 그때
+  /// 서버에서 지운다. 다시 만들지 않으니 담당자 스냅샷과 보관 항목 기록이 남는다.
   void _delete(EntryView e) {
     setState(() => _hidden.add(e.id));
     final container = ProviderScope.containerOf(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
     final api = ref.read(ledgerApiProvider);
-    _pendingMessenger = messenger;
-    _pending++;
-    messenger
-        .showSnackBar(SnackBar(
-          content: Text('${won(e.amount)} 기록을 지웠다'),
-          // 액션이 있어도 몇 초 뒤 닫혀야 실제 삭제가 나간다. 스크린리더 사용자는
-          // 되돌리기에 닿을 때까지 남기고, 화면을 떠나면 dispose에서 확정한다.
-          persist: MediaQuery.accessibleNavigationOf(context),
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(label: '되돌리기', onPressed: () {}),
-        ))
-        .closed
-        .then((reason) async {
-      _pending--;
-      if (reason == SnackBarClosedReason.action) {
-        if (mounted) setState(() => _hidden.remove(e.id));
-        return;
-      }
+    var settled = false;
+
+    Future<void> commit() async {
+      if (settled) return;
+      settled = true;
+      _pending.remove(e.id);
       try {
         await api.deleteEntry(e.id);
       } on LedgerApiException catch (err) {
@@ -66,6 +56,32 @@ class _ItemEntriesPageState extends ConsumerState<ItemEntriesPage> {
         return;
       }
       refreshLedger(container);
+    }
+
+    _pending[e.id] = commit;
+    messenger
+        .showSnackBar(SnackBar(
+          content: Text('${won(e.amount)} 기록을 지웠다'),
+          // 액션이 있어도 몇 초 뒤 닫혀야 실제 삭제가 나간다. 스크린리더 사용자는
+          // 되돌리기에 닿을 때까지 남긴다(화면을 떠나면 dispose에서 확정).
+          persist: MediaQuery.accessibleNavigationOf(context),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(label: '되돌리기', onPressed: () {}),
+        ))
+        .closed
+        .then((reason) {
+      if (reason != SnackBarClosedReason.action) {
+        commit();
+        return;
+      }
+      if (settled) {
+        messenger
+            .showSnackBar(const SnackBar(content: Text('이미 지운 기록이라 되돌리지 못했다')));
+        return;
+      }
+      settled = true;
+      _pending.remove(e.id);
+      if (mounted) setState(() => _hidden.remove(e.id));
     });
   }
 

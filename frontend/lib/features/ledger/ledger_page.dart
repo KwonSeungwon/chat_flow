@@ -359,18 +359,22 @@ class _PaidBadgeState extends State<_PaidBadge>
     with SingleTickerProviderStateMixin {
   late final AnimationController _press;
 
-  /// 처리 중에는 다시 누를 수 없다. 느린 회선에서 두 번 눌러 두 건이 생기는 것을 막는다.
-  bool _busy = false;
+  /// 요청 중이거나, 기록한 뒤 다시 읽은 데이터를 기다리는 동안에는 다시 누를 수
+  /// 없다. 느린 회선에서 두 번 눌러 두 건이 생기는 것을 막는다.
+  bool _requesting = false;
+  bool _awaitingData = false;
 
   Future<void> _handleTap() async {
-    if (_busy) return;
-    _busy = true;
+    if (_requesting || _awaitingData) return;
+    _requesting = true;
     var recorded = false;
     try {
       recorded = await widget.onTap();
     } finally {
-      // 기록했으면 다시 읽은 데이터가 올 때 풀린다(didUpdateWidget).
-      if (mounted && !recorded) _busy = false;
+      if (mounted) {
+        _requesting = false;
+        _awaitingData = recorded;
+      }
     }
   }
 
@@ -384,7 +388,11 @@ class _PaidBadgeState extends State<_PaidBadge>
   @override
   void didUpdateWidget(_PaidBadge old) {
     super.didUpdateWidget(old);
-    if (!identical(old.item, widget.item)) _busy = false;
+    // 기록을 마친 뒤 새로 읽은 데이터가 오면 풀린다. 요청 중에 온 다른
+    // 다시 읽기로는 풀리지 않는다.
+    if (_awaitingData && !identical(old.item, widget.item)) {
+      _awaitingData = false;
+    }
     // 방금 "냄"이 됐을 때만 도장을 찍는다.
     if (!old.paid && widget.paid && !MediaQuery.of(context).disableAnimations) {
       _press.forward(from: 0);

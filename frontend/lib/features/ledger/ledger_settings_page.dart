@@ -143,7 +143,9 @@ class _Settings extends ConsumerWidget {
           ),
         const SizedBox(height: 20),
         Text('항목', style: heading),
-        if (ref.watch(ledgerItemsProvider).hasError)
+        // 이전 목록도 없이 실패했을 때만 알린다(다시 시도 중에는 숨긴다).
+        if (ref.watch(ledgerItemsProvider)
+            case AsyncValue(hasError: true, hasValue: false, isLoading: false))
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Row(

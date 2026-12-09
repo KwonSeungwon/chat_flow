@@ -181,6 +181,43 @@ void main() {
     expect(api.addedEntries, hasLength(1));
   });
 
+  testWidgets('an unrelated refresh during a request keeps the badge locked',
+      (tester) async {
+    final api = FakeLedgerApi(
+        month: fakeMonth(items: const [
+      ItemView(
+          id: 7,
+          name: '넷플릭스',
+          ownerSeat: 2,
+          kind: LedgerItemKind.fixed,
+          fixedAmount: 17000),
+    ]));
+    api.addEntryGate = Completer<void>();
+    await _pump(tester, api);
+
+    await tester.tap(find.text('아직'));
+    await tester.pump();
+    // 다른 기록이 끝나 화면을 다시 읽었다(새 객체).
+    api.monthResult = fakeMonth(items: [
+      // ignore: prefer_const_constructors
+      ItemView(
+          id: 7,
+          name: '넷플릭스',
+          ownerSeat: 2,
+          kind: LedgerItemKind.fixed,
+          fixedAmount: 17000),
+    ]);
+    ProviderScope.containerOf(tester.element(find.byType(LedgerPage)))
+        .invalidate(ledgerMonthProvider);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('아직'));
+    await tester.pump();
+    api.addEntryGate!.complete();
+    await tester.pump();
+    expect(api.addedEntries, hasLength(1));
+  });
+
   testWidgets('badge unlocks when fresh data arrives without a paid change',
       (tester) async {
     final unpaid = fakeMonth(items: const [
