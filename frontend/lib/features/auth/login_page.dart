@@ -681,7 +681,8 @@ class _PastelField extends StatelessWidget {
       onFieldSubmitted: onSubmit,
       validator: validator,
       cursorColor: _P.blue,
-      style: const TextStyle(color: _P.ink, fontSize: 15),
+      // 16 미만이면 iOS Safari가 입력칸을 누를 때 화면을 확대한다.
+      style: const TextStyle(color: _P.ink, fontSize: 16),
       decoration: InputDecoration(
         labelText: label,
         labelStyle: const TextStyle(color: _P.hint, fontSize: 14),

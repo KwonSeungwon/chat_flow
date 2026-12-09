@@ -69,6 +69,15 @@ void main() {
     expect(find.widgetWithText(FilledButton, '들어가기'), findsOneWidget);
   });
 
+  testWidgets('입력 글자는 16 이상이라 iOS Safari가 확대하지 않는다', (tester) async {
+    await pump(tester, const Size(390, 844));
+    final fields = tester.widgetList<EditableText>(find.byType(EditableText));
+    expect(fields, isNotEmpty);
+    for (final f in fields) {
+      expect(f.style.fontSize, greaterThanOrEqualTo(16));
+    }
+  });
+
   testWidgets('회원가입에 직군 선택이 없다', (tester) async {
     await pump(tester, const Size(1280, 900));
     await tester.tap(find.text('회원가입').first);
