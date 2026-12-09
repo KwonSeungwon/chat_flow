@@ -18,7 +18,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @EnableAutoConfiguration(exclude = {
         RedisAutoConfiguration.class
 })
-@EntityScan(basePackages = {"com.gossiplog.chat.entity", "com.gossiplog.chat.game.entity"})
-@EnableJpaRepositories(basePackages = {"com.gossiplog.chat.repository", "com.gossiplog.chat.game.repository"})
+@EntityScan(basePackages = {"com.gossiplog.chat.entity", "com.gossiplog.chat.game.entity", "com.gossiplog.chat.ledger.entity"})
+@EnableJpaRepositories(basePackages = {"com.gossiplog.chat.repository", "com.gossiplog.chat.game.repository", "com.gossiplog.chat.ledger.repository"})
 public class RepositoryTestConfig {
 }

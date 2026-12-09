@@ -157,3 +157,6 @@ audit-*.png
 
 # Local operational notes (deploy logs, ad-hoc runbooks)
 _workspace/
+
+# superpowers brainstorming mockups (local only)
+.superpowers/

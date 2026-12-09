@@ -1,6 +1,7 @@
 package com.gossiplog.chat.exception;
 
 import com.gossiplog.chat.game.exception.GameException;
+import com.gossiplog.chat.ledger.exception.LedgerException;
 import com.gossiplog.common.dto.ApiResponse;
 import com.gossiplog.common.dto.ErrorResponse;
 import com.gossiplog.common.exception.BaseExceptionHandler;
@@ -135,6 +136,13 @@ public class GlobalExceptionHandler extends BaseExceptionHandler {
     @ExceptionHandler(GameException.class)
     public ResponseEntity<ErrorResponse> handleGame(GameException e) {
         log.warn("Game error {}: {}", e.getCode(), e.getMessage());
+        return ResponseEntity.status(e.getStatus())
+                .body(ErrorResponse.of(e.getStatus(), e.getCode(), e.getMessage()));
+    }
+
+    @ExceptionHandler(LedgerException.class)
+    public ResponseEntity<ErrorResponse> handleLedger(LedgerException e) {
+        log.warn("Ledger error {}: {}", e.getCode(), e.getMessage());
         return ResponseEntity.status(e.getStatus())
                 .body(ErrorResponse.of(e.getStatus(), e.getCode(), e.getMessage()));
     }
