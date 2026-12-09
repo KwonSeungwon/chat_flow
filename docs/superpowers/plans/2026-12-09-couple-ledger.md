@@ -52,11 +52,11 @@
 - `LedgerItemRepository.findByBookIdOrderBySortOrderAscIdAsc(Long): List<LedgerItem>`
 - `LedgerEntryRepository.findByBookIdAndSpentOnBetweenOrderBySpentOnDescIdDesc(Long, LocalDate, LocalDate): List<LedgerEntry>`
 
-- [ ] Step 1: `LedgerRepositoryTest` — 장부·자리 2개·항목·기록을 저장하고 `findByUserId`, 월 범위 조회가 기대 행을 돌려주는지, `user_id` null 자리 두 개가 공존하는지 검증.
-- [ ] Step 2: `./gradlew :chat-service:test --tests '*LedgerRepositoryTest'` → 컴파일 실패 확인.
-- [ ] Step 3: 엔티티·리포지토리·마이그레이션 작성(엔티티는 `GamePlayer`처럼 Lombok, 컬럼 이름 명시 — prod는 `ddl-auto: validate`라 SQL과 정확히 맞아야 한다).
-- [ ] Step 4: 테스트 통과 확인.
-- [ ] Step 5: 커밋 `feat(ledger): schema and entities`.
+- [x] Step 1: `LedgerRepositoryTest` — 장부·자리 2개·항목·기록을 저장하고 `findByUserId`, 월 범위 조회가 기대 행을 돌려주는지, `user_id` null 자리 두 개가 공존하는지 검증.
+- [x] Step 2: `./gradlew :chat-service:test --tests '*LedgerRepositoryTest'` → 컴파일 실패 확인.
+- [x] Step 3: 엔티티·리포지토리·마이그레이션 작성(엔티티는 `GamePlayer`처럼 Lombok, 컬럼 이름 명시 — prod는 `ddl-auto: validate`라 SQL과 정확히 맞아야 한다).
+- [x] Step 4: 테스트 통과 확인.
+- [x] Step 5: 커밋 `feat(ledger): schema and entities`.
 
 ### Task 2: 장부 서비스
 
@@ -97,11 +97,11 @@
 - 이번 달 `items`에는 보관 안 된 항목 + 그 달 기록이 있는 보관 항목.
 - 검증: name 1~40자(trim), memo ≤200, amount 1~100,000,000, ownerSeat ∈ {1,2,null}, payerSeat ∈ {1,2}, dueDay 1~31, fixedAmount null 또는 1~100,000,000, month `^\d{4}-(0[1-9]|1[0-2])$`.
 
-- [ ] Step 1: 테스트 작성 — `createMakesTwoSeatsAndOtherItem`, `joinFillsEmptySeat`, `thirdUserGetsBookFull`, `memberCannotCreateOrJoinAgain`(ALREADY_IN_BOOK), `nonMemberGets404`, `fixedPayDefaultsToOwner`, `variableDefaultsToRequester`, `coverUsesOwnerSnapshotAfterReassign`, `otherItemIsNeverCover`, `paidAndLastMonthAmount`, `totalsAndCoversByPayer`, `monthViewWithEmptySeat`, `foreignEntryIs404`, `archivedItemStillCountsInPastMonth`, `leaveKeepsDataAndReopensSeat`, `amountZeroRejected`, `otherItemCannotBeArchived`.
-- [ ] Step 2: 실행 → 실패 확인.
-- [ ] Step 3: 구현. 동시 합류 경쟁은 `DataIntegrityViolationException`을 `BOOK_FULL`/`ALREADY_IN_BOOK` 409로 바꾼다.
-- [ ] Step 4: `./gradlew :chat-service:test --tests '*Ledger*'` 통과.
-- [ ] Step 5: 커밋 `feat(ledger): ledger service`.
+- [x] Step 1: 테스트 작성 — `createMakesTwoSeatsAndOtherItem`, `joinFillsEmptySeat`, `thirdUserGetsBookFull`, `memberCannotCreateOrJoinAgain`(ALREADY_IN_BOOK), `nonMemberGets404`, `fixedPayDefaultsToOwner`, `variableDefaultsToRequester`, `coverUsesOwnerSnapshotAfterReassign`, `otherItemIsNeverCover`, `paidAndLastMonthAmount`, `totalsAndCoversByPayer`, `monthViewWithEmptySeat`, `foreignEntryIs404`, `archivedItemStillCountsInPastMonth`, `leaveKeepsDataAndReopensSeat`, `amountZeroRejected`, `otherItemCannotBeArchived`.
+- [x] Step 2: 실행 → 실패 확인.
+- [x] Step 3: 구현. 동시 합류 경쟁은 `DataIntegrityViolationException`을 `BOOK_FULL`/`ALREADY_IN_BOOK` 409로 바꾼다.
+- [x] Step 4: `./gradlew :chat-service:test --tests '*Ledger*'` 통과.
+- [x] Step 5: 커밋 `feat(ledger): ledger service`.
 
 ### Task 3: REST 컨트롤러와 게이트웨이 라우트
 
@@ -128,9 +128,9 @@
 | PATCH | `/api/ledger/entries/{id}` | EntryInput | EntryView |
 | DELETE | `/api/ledger/entries/{id}` | – | 빈 ok |
 
-- [ ] Step 1: 테스트 — 각 엔드포인트가 서비스에 userId를 넘기고 JSON 필드(`data.mySeat`, `data.items[0].paid` 등)를 내는지, `LedgerException(404,"LEDGER_NOT_FOUND")`가 404와 `code`로 나가는지.
-- [ ] Step 2: 실패 확인 → Step 3: 구현 → Step 4: `./gradlew :chat-service:test :gateway-service:test` 통과.
-- [ ] Step 5: 커밋 `feat(ledger): REST API and gateway route`.
+- [x] Step 1: 테스트 — 각 엔드포인트가 서비스에 userId를 넘기고 JSON 필드(`data.mySeat`, `data.items[0].paid` 등)를 내는지, `LedgerException(404,"LEDGER_NOT_FOUND")`가 404와 `code`로 나가는지.
+- [x] Step 2: 실패 확인 → Step 3: 구현 → Step 4: `./gradlew :chat-service:test :gateway-service:test` 통과.
+- [x] Step 5: 커밋 `feat(ledger): REST API and gateway route`.
 
 ### Task 4: Flutter 모델·API·프로바이더
 
@@ -180,4 +180,7 @@
 
 ## 진행 메모
 
-- (실행하면서 갱신)
+- 2026-12-09 Task 1~3 완료(1e2609f, c9e949d, 5ce4f4a). 백엔드 테스트 1170개 통과.
+- 계획과 달라진 계약: `ItemPatch`에 `clearOwner`(담당 해제) 추가, `ItemView`에 `archived` 추가. 빈 응답은 `{success:true, data:null}` 200.
+- 로컬에 Docker·PostgreSQL이 없어 V23은 배포 때 helm --wait로 검증한다(백업 먼저).
+- Task 4~5는 서브에이전트가 별도 worktree에서 진행 중.
