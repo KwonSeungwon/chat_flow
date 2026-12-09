@@ -152,6 +152,11 @@ class ChatPage extends ConsumerWidget {
               tooltip: '월드',
               onPressed: () => context.push('/world'),
             ),
+            IconButton(
+              icon: const Icon(Icons.account_balance_wallet_outlined, size: 20),
+              tooltip: '공동 장부',
+              onPressed: () => context.push('/ledger'),
+            ),
             if (effectiveRoomId != null && roomData != null)
               IconButton(
                 icon: const Icon(Icons.settings_outlined, size: 20),
@@ -180,6 +185,8 @@ class ChatPage extends ConsumerWidget {
                     showRoomMembersSheet(context, effectiveRoomId);
                   } else if (value == 'world') {
                     context.push('/world');
+                  } else if (value == 'ledger') {
+                    context.push('/ledger');
                   }
                 },
                 itemBuilder: (context) => [
@@ -222,6 +229,16 @@ class ChatPage extends ConsumerWidget {
                         Icon(Icons.public, size: 20),
                         SizedBox(width: 8),
                         Text('월드'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'ledger',
+                    child: Row(
+                      children: [
+                        Icon(Icons.account_balance_wallet_outlined, size: 20),
+                        SizedBox(width: 8),
+                        Text('공동 장부'),
                       ],
                     ),
                   ),

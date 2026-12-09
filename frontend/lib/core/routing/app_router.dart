@@ -8,6 +8,9 @@ import '../../features/chat/chat_page.dart';
 import '../../features/chat/screens/invite_join_screen.dart';
 import '../../features/chat/screens/mentions_screen.dart';
 import '../../features/chat/screens/scheduled_messages_screen.dart';
+import '../../features/ledger/item_entries_page.dart';
+import '../../features/ledger/ledger_page.dart';
+import '../../features/ledger/ledger_settings_page.dart';
 import '../../features/world/admin/question_review_page.dart';
 import '../../features/world/collection_page.dart';
 import '../../features/world/dungeon_page.dart';
@@ -169,6 +172,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => ReviewPage(
                 topicId:
                     int.tryParse(state.pathParameters['topicId'] ?? '') ?? -1),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/ledger',
+        builder: (context, state) => const LedgerPage(),
+        routes: [
+          GoRoute(
+            path: 'settings',
+            builder: (context, state) => const LedgerSettingsPage(),
+          ),
+          GoRoute(
+            path: 'item/:id',
+            builder: (context, state) => ItemEntriesPage(
+                itemId: int.tryParse(state.pathParameters['id'] ?? '') ?? -1),
           ),
         ],
       ),

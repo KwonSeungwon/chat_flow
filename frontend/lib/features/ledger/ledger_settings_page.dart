@@ -1,0 +1,378 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import 'state/ledger_api.dart';
+import 'state/ledger_models.dart';
+import 'state/ledger_provider.dart';
+import 'widgets/ledger_style.dart';
+
+/// 장부 설정: 초대 코드, 구성원, 항목 관리, 장부 나가기.
+class LedgerSettingsPage extends ConsumerWidget {
+  const LedgerSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(ledgerMonthProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('장부 설정')),
+      body: async.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(
+          child:
+              Text(e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.'),
+        ),
+        data: (view) => view == null
+            ? const Center(child: Text('들어가 있는 장부가 없다.'))
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: _Settings(view: view),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _Settings extends ConsumerWidget {
+  const _Settings({required this.view});
+
+  final MonthView view;
+
+  Future<void> _leave(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('장부에서 나갈까?'),
+        content: const Text('나가면 이 장부를 더 볼 수 없다. 기록은 지워지지 않고 남은 사람이 계속 쓴다.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('나가기'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(ledgerApiProvider).leave();
+    } on LedgerApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.userMessage)));
+      return;
+    }
+    refreshLedger(container);
+    if (!context.mounted) return;
+    // 장부 첫 화면(이제 시작 화면)으로 돌아간다.
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/ledger');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final muted = LedgerColors.muted(context);
+    final scheme = Theme.of(context).colorScheme;
+    final heading =
+        TextStyle(color: muted, fontSize: 13, fontWeight: FontWeight.w700);
+    final rule = LedgerColors.rule(context);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      children: [
+        Text('초대 코드', style: heading),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: SelectableText(
+                view.inviteCode,
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 4,
+                  fontFeatures: ledgerFigures,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.copy_rounded),
+              tooltip: '초대 코드 복사',
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: view.inviteCode));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('초대 코드를 복사했다')));
+                }
+              },
+            ),
+          ],
+        ),
+        Text('상대가 공동 장부 시작 화면에서 이 코드를 넣으면 합류한다.',
+            style: TextStyle(color: muted, fontSize: 13, height: 1.4)),
+        const SizedBox(height: 24),
+        Text('구성원', style: heading),
+        const SizedBox(height: 4),
+        for (final m in view.members)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SeatTag(
+                    seat: m.seat,
+                    name: m.name,
+                    suffix: m.seat == view.mySeat ? '(나)' : null,
+                  ),
+                ),
+                Text(m.joined ? '합류함' : '합류 전',
+                    style: TextStyle(color: muted, fontSize: 13)),
+              ],
+            ),
+          ),
+        const SizedBox(height: 20),
+        Text('항목', style: heading),
+        const SizedBox(height: 4),
+        Divider(color: rule, height: 1),
+        for (final item in view.items) ...[
+          InkWell(
+            onTap: () => showItemDialog(context, view: view, item: item),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.name,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 2),
+                        Text(_describe(item),
+                            style: TextStyle(color: muted, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                  if (item.ownerSeat != null)
+                    SeatTag(
+                        seat: item.ownerSeat,
+                        name: view.memberName(item.ownerSeat!)),
+                ],
+              ),
+            ),
+          ),
+          Divider(color: rule, height: 1),
+        ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => showItemDialog(context, view: view),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('항목 추가'),
+          ),
+        ),
+        const SizedBox(height: 32),
+        OutlinedButton(
+          onPressed: () => _leave(context, ref),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: scheme.error,
+            side: BorderSide(color: scheme.error.withAlpha(140)),
+            minimumSize: const Size.fromHeight(48),
+          ),
+          child: const Text('장부 나가기'),
+        ),
+      ],
+    );
+  }
+
+  static String _describe(ItemView item) {
+    if (item.other) return '담당 없이 아무나 쓰는 항목';
+    if (!item.isFixed) return '변동비, 쓸 때마다 적기';
+    final amount =
+        item.fixedAmount == null ? '금액은 그때그때' : won(item.fixedAmount!);
+    return '고정비, $amount';
+  }
+}
+
+/// 항목 추가([item]이 null)·수정 창.
+Future<void> showItemDialog(BuildContext context,
+    {required MonthView view, ItemView? item}) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _ItemDialog(view: view, item: item),
+  );
+}
+
+class _ItemDialog extends ConsumerStatefulWidget {
+  const _ItemDialog({required this.view, this.item});
+
+  final MonthView view;
+  final ItemView? item;
+
+  @override
+  ConsumerState<_ItemDialog> createState() => _ItemDialogState();
+}
+
+class _ItemDialogState extends ConsumerState<_ItemDialog> {
+  late final _name = TextEditingController(text: widget.item?.name ?? '');
+  late final _amount =
+      TextEditingController(text: widget.item?.fixedAmount?.toString() ?? '');
+  late LedgerItemKind _kind = widget.item?.kind ?? LedgerItemKind.variable;
+  late int _owner = widget.item?.ownerSeat ?? widget.view.mySeat;
+  bool _busy = false;
+  String? _error;
+
+  bool get _isOther => widget.item?.other ?? false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function(LedgerApi api) call) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final container = ProviderScope.containerOf(context, listen: false);
+    try {
+      await call(ref.read(ledgerApiProvider));
+    } on LedgerApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e.userMessage;
+        });
+      }
+      return;
+    }
+    refreshLedger(container);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _save() {
+    final name = _name.text.trim();
+    final amount =
+        _kind == LedgerItemKind.fixed ? int.tryParse(_amount.text) : null;
+    final item = widget.item;
+    if (item == null) {
+      return _run((api) => api.addItem(ItemInput(
+          name: name, ownerSeat: _owner, kind: _kind, fixedAmount: amount)));
+    }
+    // 바뀐 필드만 보낸다. null은 서버에서 "그대로"로 읽는다.
+    final patch = <String, dynamic>{
+      if (name != item.name) 'name': name,
+      if (_kind != item.kind) 'kind': _kind.wire,
+      if (!_isOther && _owner != item.ownerSeat) 'ownerSeat': _owner,
+      if (amount != null && amount != item.fixedAmount) 'fixedAmount': amount,
+      if (amount == null && item.fixedAmount != null) 'clearFixedAmount': true,
+    };
+    if (patch.isEmpty) {
+      Navigator.of(context).pop();
+      return Future.value();
+    }
+    return _run((api) => api.patchItem(item.id, patch));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final names = {for (final m in widget.view.members) m.seat: m.name};
+    final valid = _name.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: Text(widget.item == null ? '항목 추가' : '항목 고치기'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _name,
+              maxLength: 40,
+              onChanged: (_) => setState(() {}),
+              style: const TextStyle(fontSize: 16),
+              decoration:
+                  const InputDecoration(labelText: '이름', counterText: ''),
+            ),
+            const SizedBox(height: 14),
+            SegmentedButton<LedgerItemKind>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: LedgerItemKind.fixed, label: Text('고정비')),
+                ButtonSegment(
+                    value: LedgerItemKind.variable, label: Text('변동비')),
+              ],
+              selected: {_kind},
+              onSelectionChanged: (s) => setState(() => _kind = s.first),
+            ),
+            if (_kind == LedgerItemKind.fixed)
+              TextField(
+                controller: _amount,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(9),
+                ],
+                style: const TextStyle(fontSize: 16),
+                decoration: const InputDecoration(
+                  labelText: '고정 금액 (선택)',
+                  helperText: '적어 두면 첫 화면에서 한 번 눌러 냄 처리한다',
+                  suffixText: '원',
+                ),
+              ),
+            if (!_isOther) ...[
+              const SizedBox(height: 16),
+              Text('담당',
+                  style: TextStyle(
+                      color: LedgerColors.muted(context), fontSize: 13)),
+              const SizedBox(height: 6),
+              SeatToggle(
+                names: names,
+                value: _owner,
+                onChanged: (s) => setState(() => _owner = s),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.item != null && !_isOther)
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _run((api) =>
+                    api.patchItem(widget.item!.id, {'archived': true})),
+            style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error),
+            child: const Text('보관'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: valid && !_busy ? _save : null,
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
