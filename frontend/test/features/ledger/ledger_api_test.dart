@@ -122,13 +122,11 @@ void main() {
   });
 
   test('month without a book returns null', () async {
-    adapter.routes['GET /api/ledger/month'] = (
-      404,
-      {'status': 404, 'code': 'LEDGER_NOT_FOUND', 'message': 'x'}
-    );
+    adapter.routes['GET /api/ledger/month'] =
+        (404, {'status': 404, 'code': 'LEDGER_NOT_FOUND', 'message': 'x'});
     expect(await api.month(null), isNull);
-    expect(adapter.requests.single.queryParameters.containsKey('month'),
-        isFalse);
+    expect(
+        adapter.requests.single.queryParameters.containsKey('month'), isFalse);
   });
 
   test('other 404 is still an error', () async {
@@ -140,17 +138,14 @@ void main() {
   });
 
   test('join 409 BOOK_FULL maps to LedgerApiException', () async {
-    adapter.routes['POST /api/ledger/join'] = (
-      409,
-      {'status': 409, 'code': 'BOOK_FULL', 'message': 'full'}
-    );
+    adapter.routes['POST /api/ledger/join'] =
+        (409, {'status': 409, 'code': 'BOOK_FULL', 'message': 'full'});
     await expectLater(
         api.join('AB3CD4EF'),
         throwsA(isA<LedgerApiException>()
             .having((e) => e.code, 'code', LedgerApiException.bookFull)
             .having((e) => e.statusCode, 'status', 409)));
-    expect(adapter.bodies['POST /api/ledger/join'],
-        {'inviteCode': 'AB3CD4EF'});
+    expect(adapter.bodies['POST /api/ledger/join'], {'inviteCode': 'AB3CD4EF'});
   });
 
   test('offline maps to OFFLINE', () async {
@@ -208,7 +203,10 @@ void main() {
       })
     );
     final entry = await api.addEntry(EntryInput(
-        itemId: 3, amount: 68000, spentOn: DateTime(2026, 12, 9), payerSeat: 2));
+        itemId: 3,
+        amount: 68000,
+        spentOn: DateTime(2026, 12, 9),
+        payerSeat: 2));
     expect(adapter.bodies['POST /api/ledger/entries'], {
       'itemId': 3,
       'amount': 68000,
@@ -268,8 +266,8 @@ void main() {
     await api.patchItem(3, {'archived': true});
     await api.deleteEntry(5);
     await api.leave();
-    final item = await api.addItem(const ItemInput(
-        name: '구독료', ownerSeat: 2, kind: LedgerItemKind.fixed));
+    final item = await api.addItem(
+        const ItemInput(name: '구독료', ownerSeat: 2, kind: LedgerItemKind.fixed));
     expect(adapter.bodies['PATCH /api/ledger/items/3'], {'archived': true});
     expect(item.id, 12);
     expect(adapter.requests.map((r) => '${r.method} ${r.path}'), [

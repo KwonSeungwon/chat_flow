@@ -69,6 +69,12 @@ class LobbyPlaceholder extends StatelessWidget {
                 icon: const Icon(Icons.public),
                 label: const Text('위키 던전'),
               ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/ledger'),
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: const Text('공동 장부'),
+              ),
             ],
           ),
         ),

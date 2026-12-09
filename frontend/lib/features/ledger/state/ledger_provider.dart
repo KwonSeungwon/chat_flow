@@ -31,8 +31,10 @@ final itemEntriesProvider =
   return ref.watch(ledgerApiProvider).entries(month: month, itemId: itemId);
 });
 
-/// 기록·항목이 바뀐 뒤 첫 화면과 항목 기록을 다시 읽는다.
-void refreshLedger(WidgetRef ref) {
-  ref.invalidate(ledgerMonthProvider);
-  ref.invalidate(itemEntriesProvider);
+/// 기록·항목이 바뀐 뒤 첫 화면과 항목 기록을 다시 읽는다. 스낵바 "되돌리기"처럼
+/// 위젯이 사라진 뒤에도 부를 수 있게 컨테이너를 받는다
+/// (`ProviderScope.containerOf(context, listen: false)`).
+void refreshLedger(ProviderContainer container) {
+  container.invalidate(ledgerMonthProvider);
+  container.invalidate(itemEntriesProvider);
 }

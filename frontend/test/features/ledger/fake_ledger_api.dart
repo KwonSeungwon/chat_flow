@@ -53,11 +53,7 @@ const fakeItems = [
       kind: LedgerItemKind.variable,
       monthTotal: 184000,
       count: 6),
-  ItemView(
-      id: 4,
-      name: '구독료',
-      ownerSeat: 1,
-      kind: LedgerItemKind.variable),
+  ItemView(id: 4, name: '구독료', ownerSeat: 1, kind: LedgerItemKind.variable),
   ItemView(
       id: 9,
       name: '기타',

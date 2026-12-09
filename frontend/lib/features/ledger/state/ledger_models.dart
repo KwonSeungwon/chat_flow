@@ -85,7 +85,8 @@ class MemberView {
   final String name;
   final bool joined;
 
-  const MemberView({required this.seat, required this.name, required this.joined});
+  const MemberView(
+      {required this.seat, required this.name, required this.joined});
 
   factory MemberView.fromJson(Map<String, dynamic> j) => MemberView(
         seat: _int(j['seat'])!,
@@ -191,8 +192,7 @@ class MonthView {
     return '상대';
   }
 
-  bool partnerJoined() =>
-      members.any((m) => m.seat == partnerSeat && m.joined);
+  bool partnerJoined() => members.any((m) => m.seat == partnerSeat && m.joined);
 
   int totalFor(int seat) {
     for (final t in totals) {
