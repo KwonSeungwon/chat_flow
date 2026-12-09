@@ -200,4 +200,16 @@ void main() {
 
     expect(find.text('아이디는 영문, 숫자, 한글, _ . - 만 쓸 수 있어요'), findsNothing);
   });
+
+  testWidgets('소개에 채팅·위키 던전·공동 장부가 있고 폰에서 태그가 한 줄이다', (tester) async {
+    await pump(tester, const Size(390, 844));
+    expect(tester.takeException(), isNull);
+    expect(find.text('친구랑 떠들고 던전 깨고 장부도 같이 써요.'), findsOneWidget);
+    final tags = ['💬 채팅', '🏰 위키 던전', '📒 공동 장부'];
+    final tops = [for (final t in tags) tester.getRect(find.text(t)).top];
+    expect(tops.toSet().length, 1);
+    // 한 줄이 히어로 안쪽 여백(바깥 16 + 카드 패딩 28) 안에 들어간다.
+    expect(tester.getRect(find.text(tags.last)).right,
+        lessThanOrEqualTo(390 - 16 - 28));
+  });
 }
