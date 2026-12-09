@@ -145,7 +145,8 @@ class _Settings extends ConsumerWidget {
         Text('항목', style: heading),
         const SizedBox(height: 4),
         Divider(color: rule, height: 1),
-        for (final item in view.items) ...[
+        for (final item
+            in ref.watch(ledgerItemsProvider).valueOrNull ?? view.items) ...[
           InkWell(
             onTap: () => showItemDialog(context, view: view, item: item),
             child: Padding(
@@ -277,7 +278,7 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
     // 바뀐 필드만 보낸다. null은 서버에서 "그대로"로 읽는다.
     final patch = <String, dynamic>{
       if (name != item.name) 'name': name,
-      if (_kind != item.kind) 'kind': _kind.wire,
+      if (!_isOther && _kind != item.kind) 'kind': _kind.wire,
       if (!_isOther && _owner != item.ownerSeat) 'ownerSeat': _owner,
       if (amount != null && amount != item.fixedAmount) 'fixedAmount': amount,
       if (amount == null && item.fixedAmount != null) 'clearFixedAmount': true,
@@ -292,7 +293,12 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
   @override
   Widget build(BuildContext context) {
     final names = {for (final m in widget.view.members) m.seat: m.name};
-    final valid = _name.text.trim().isNotEmpty;
+    // 고정 금액은 비워 두거나 1원 이상이어야 한다.
+    final fixedAmount = int.tryParse(_amount.text);
+    final valid = _name.text.trim().isNotEmpty &&
+        (_kind != LedgerItemKind.fixed ||
+            _amount.text.isEmpty ||
+            (fixedAmount != null && fixedAmount > 0));
     return AlertDialog(
       title: Text(widget.item == null ? '항목 추가' : '항목 고치기'),
       content: SingleChildScrollView(
@@ -308,32 +314,36 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
               decoration:
                   const InputDecoration(labelText: '이름', counterText: ''),
             ),
-            const SizedBox(height: 14),
-            SegmentedButton<LedgerItemKind>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: LedgerItemKind.fixed, label: Text('고정비')),
-                ButtonSegment(
-                    value: LedgerItemKind.variable, label: Text('변동비')),
-              ],
-              selected: {_kind},
-              onSelectionChanged: (s) => setState(() => _kind = s.first),
-            ),
-            if (_kind == LedgerItemKind.fixed)
-              TextField(
-                controller: _amount,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(9),
+            if (!_isOther) ...[
+              const SizedBox(height: 14),
+              SegmentedButton<LedgerItemKind>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                      value: LedgerItemKind.fixed, label: Text('고정비')),
+                  ButtonSegment(
+                      value: LedgerItemKind.variable, label: Text('변동비')),
                 ],
-                style: const TextStyle(fontSize: 16),
-                decoration: const InputDecoration(
-                  labelText: '고정 금액 (선택)',
-                  helperText: '적어 두면 첫 화면에서 한 번 눌러 냄 처리한다',
-                  suffixText: '원',
-                ),
+                selected: {_kind},
+                onSelectionChanged: (s) => setState(() => _kind = s.first),
               ),
+              if (_kind == LedgerItemKind.fixed)
+                TextField(
+                  controller: _amount,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(9),
+                  ],
+                  style: const TextStyle(fontSize: 16),
+                  decoration: const InputDecoration(
+                    labelText: '고정 금액 (선택)',
+                    helperText: '적어 두면 첫 화면에서 한 번 눌러 냄 처리한다',
+                    suffixText: '원',
+                  ),
+                ),
+            ],
             if (!_isOther) ...[
               const SizedBox(height: 16),
               Text('담당',

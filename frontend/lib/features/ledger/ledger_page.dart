@@ -315,7 +315,10 @@ class _ItemRow extends StatelessWidget {
                 _PaidBadge(
                   paid: item.paid,
                   onTap: item.paid
-                      ? () => context.push('/ledger/item/${item.id}')
+                      ? () async {
+                          context.push('/ledger/item/${item.id}');
+                          return false;
+                        }
                       : () => markPaid(context, view, item),
                 )
               else
@@ -340,7 +343,9 @@ class _PaidBadge extends StatefulWidget {
   const _PaidBadge({required this.paid, required this.onTap});
 
   final bool paid;
-  final VoidCallback onTap;
+
+  /// 기록을 남겼으면 true. 그때는 배지가 "냄"으로 바뀔 때까지 탭을 막는다.
+  final Future<bool> Function() onTap;
 
   @override
   State<_PaidBadge> createState() => _PaidBadgeState();
@@ -349,6 +354,21 @@ class _PaidBadge extends StatefulWidget {
 class _PaidBadgeState extends State<_PaidBadge>
     with SingleTickerProviderStateMixin {
   late final AnimationController _press;
+
+  /// 처리 중에는 다시 누를 수 없다. 느린 회선에서 두 번 눌러 두 건이 생기는 것을 막는다.
+  bool _busy = false;
+
+  Future<void> _handleTap() async {
+    if (_busy) return;
+    _busy = true;
+    var recorded = false;
+    try {
+      recorded = await widget.onTap();
+    } finally {
+      // 기록했으면 다시 읽은 화면이 "냄"으로 바뀔 때 풀린다(didUpdateWidget).
+      if (mounted && !recorded) _busy = false;
+    }
+  }
 
   @override
   void initState() {
@@ -360,6 +380,7 @@ class _PaidBadgeState extends State<_PaidBadge>
   @override
   void didUpdateWidget(_PaidBadge old) {
     super.didUpdateWidget(old);
+    if (old.paid != widget.paid) _busy = false;
     // 방금 "냄"이 됐을 때만 도장을 찍는다.
     if (!old.paid && widget.paid && !MediaQuery.of(context).disableAnimations) {
       _press.forward(from: 0);
@@ -421,7 +442,7 @@ class _PaidBadgeState extends State<_PaidBadge>
       label: widget.paid ? '냄, 기록 보기' : '아직, 냄으로 표시',
       excludeSemantics: true,
       child: InkWell(
-        onTap: widget.onTap,
+        onTap: _handleTap,
         borderRadius: BorderRadius.circular(8),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 64, minHeight: 44),

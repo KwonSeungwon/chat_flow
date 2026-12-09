@@ -90,7 +90,9 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
       _memo.text = edit.memo ?? '';
     } else {
       _date = _today;
-      _itemId = widget.presetItemId;
+      // 보관한 항목은 칩에 없으니 미리 고르지 않는다.
+      final preset = _item(widget.presetItemId);
+      _itemId = preset == null || preset.archived ? null : preset.id;
       _payer = _defaultPayer(_itemId);
     }
   }

@@ -351,4 +351,17 @@ class LedgerServiceTest {
         assertThat(moved.cover()).isFalse();
         assertThat(moved.amount()).isEqualTo(31_000L);
     }
+
+    @Test
+    void itemsIncludesArchivedForSettings() {
+        MonthView view = createDefault();
+        long groceries = item(view, "장보기").id();
+        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true));
+
+        List<ItemView> all = service.items(A);
+
+        assertThat(all).extracting(ItemView::name).containsExactly("월세", "공과금", "장보기", "기타");
+        assertThat(all.get(2).archived()).isTrue();
+        assertThat(code(() -> service.items(C))).isEqualTo(404);
+    }
 }

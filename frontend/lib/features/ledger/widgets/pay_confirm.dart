@@ -9,7 +9,8 @@ import 'ledger_style.dart';
 
 /// 고정비 "아직" 배지. 고정 금액이 있으면 담당자 명의로 바로 기록하고 스낵바로
 /// 되돌리기를 준다. 없으면 지난달 금액을 채운 확인창을 띄운다.
-Future<void> markPaid(
+/// 기록을 남겼으면 true를 돌려준다.
+Future<bool> markPaid(
     BuildContext context, MonthView view, ItemView item) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final api = container.read(ledgerApiProvider);
@@ -18,12 +19,12 @@ Future<void> markPaid(
   final messenger = ScaffoldMessenger.of(context);
 
   if (item.fixedAmount == null) {
-    await showDialog<void>(
+    final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _PayConfirmDialog(
           view: view, item: item, date: date, initialPayer: payer),
     );
-    return;
+    return saved ?? false;
   }
 
   try {
@@ -35,6 +36,7 @@ Future<void> markPaid(
     refreshLedger(container);
     messenger.showSnackBar(SnackBar(
       content: Text('${item.name} ${won(item.fixedAmount!)} 냄'),
+      persist: false,
       action: SnackBarAction(
         label: '되돌리기',
         onPressed: () async {
@@ -49,7 +51,9 @@ Future<void> markPaid(
     ));
   } on LedgerApiException catch (e) {
     messenger.showSnackBar(SnackBar(content: Text(e.userMessage)));
+    return false;
   }
+  return true;
 }
 
 class _PayConfirmDialog extends ConsumerStatefulWidget {
@@ -108,7 +112,7 @@ class _PayConfirmDialogState extends ConsumerState<_PayConfirmDialog> {
       return;
     }
     refreshLedger(container);
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   @override

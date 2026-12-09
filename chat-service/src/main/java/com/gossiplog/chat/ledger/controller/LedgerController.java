@@ -69,6 +69,12 @@ public class LedgerController {
     }
 
     @RequireAuth
+    @GetMapping("/items")
+    public ResponseEntity<ApiResponse<List<ItemView>>> items(@AuthenticatedUser String userId) {
+        return ResponseEntity.ok(ApiResponse.ok(service.items(userId)));
+    }
+
+    @RequireAuth
     @PostMapping("/items")
     public ResponseEntity<ApiResponse<ItemView>> addItem(@AuthenticatedUser String userId,
                                                          @RequestBody ItemInput request) {

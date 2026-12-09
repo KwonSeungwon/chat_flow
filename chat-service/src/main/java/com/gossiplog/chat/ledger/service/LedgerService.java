@@ -203,6 +203,15 @@ public class LedgerService {
                 .toList();
     }
 
+    /** 설정 화면용: 보관한 항목까지 모든 항목. 월 집계는 비워 둔다. */
+    @Transactional(readOnly = true)
+    public List<ItemView> items(String userId) {
+        return itemRepository.findByBookIdOrderBySortOrderAscIdAsc(member(userId).getBookId()).stream()
+                .map(i -> new ItemView(i.getId(), i.getName(), i.getOwnerSeat(), i.getKind().name(),
+                        i.getFixedAmount(), i.getDueDay(), i.isOther(), i.isArchived(), false, 0, 0, null))
+                .toList();
+    }
+
     // ───────── 항목 ─────────
 
     @Transactional

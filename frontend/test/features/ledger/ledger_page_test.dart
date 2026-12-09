@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -153,6 +155,63 @@ void main() {
     await tester.tap(find.text('되돌리기'));
     await tester.pump();
     expect(api.deletedEntries.single, 501);
+  });
+
+  testWidgets('double tap on an unpaid badge records once', (tester) async {
+    final api = FakeLedgerApi(
+        month: fakeMonth(items: const [
+      ItemView(
+          id: 7,
+          name: '넷플릭스',
+          ownerSeat: 2,
+          kind: LedgerItemKind.fixed,
+          fixedAmount: 17000),
+    ]));
+    api.addEntryGate = Completer<void>();
+    await _pump(tester, api);
+
+    await tester.tap(find.text('아직'));
+    await tester.pump();
+    await tester.tap(find.text('아직'));
+    await tester.pump();
+    api.addEntryGate!.complete();
+    await tester.pump();
+    await tester.tap(find.text('아직'));
+    await tester.pump();
+    expect(api.addedEntries, hasLength(1));
+  });
+
+  testWidgets('reopening the ledger starts at this month', (tester) async {
+    final api = FakeLedgerApi(month: _joined);
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+            path: '/', builder: (_, __) => const Scaffold(body: Text('LOBBY'))),
+        GoRoute(path: '/ledger', builder: (_, __) => const LedgerPage()),
+      ],
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        ledgerApiProvider.overrideWithValue(api),
+        ledgerTodayProvider.overrideWithValue(() => DateTime(2026, 12, 9)),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    router.push('/ledger');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('이전 달'));
+    await tester.pumpAndSettle();
+    expect(api.monthCalls.last, '2026-11');
+
+    router.pop();
+    await tester.pumpAndSettle();
+    router.push('/ledger');
+    await tester.pumpAndSettle();
+    expect(api.monthCalls.last, '2026-12');
   });
 
   testWidgets('unpaid without fixed amount asks with last month amount',

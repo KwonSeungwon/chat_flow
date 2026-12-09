@@ -82,6 +82,14 @@ class LedgerApi {
         await _dio.patch('/api/ledger/items/$id', data: patch);
       });
 
+  /// 설정 화면용 전체 항목(보관한 항목 포함).
+  Future<List<ItemView>> items() => _call(() async {
+        final resp = await _dio.get('/api/ledger/items');
+        return apiResponseList(resp.data)
+            .map((e) => ItemView.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      });
+
   Future<List<EntryView>> entries({String? month, int? itemId}) =>
       _call(() async {
         final resp = await _dio.get('/api/ledger/entries', queryParameters: {

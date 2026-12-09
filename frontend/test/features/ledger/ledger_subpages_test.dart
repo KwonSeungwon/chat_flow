@@ -96,23 +96,85 @@ void main() {
     expect(find.text('12월 7일 (월)'), findsOneWidget);
   });
 
-  testWidgets('swipe deletes an entry and undo adds it back', (tester) async {
+  testWidgets('swipe hides an entry and undo cancels the delete',
+      (tester) async {
     final api = FakeLedgerApi(month: fakeMonth())..entriesResult = _entries;
     await _pump(tester, api, '/ledger/item/3');
 
     await tester.drag(find.text('45,000원'), const Offset(-500, 0));
     await tester.pumpAndSettle();
-    expect(api.deletedEntries, [21]);
     expect(find.text('45,000원'), findsNothing);
+    expect(api.deletedEntries, isEmpty);
 
     await tester.tap(find.text('되돌리기'));
-    await tester.pump();
-    final back = api.addedEntries.single;
-    expect(back.amount, 45000);
-    expect(back.itemId, 3);
-    expect(back.payerSeat, 1);
-    expect(back.spentOn, DateTime(2026, 12, 7));
-    expect(back.memo, '코스트코');
+    await tester.pumpAndSettle();
+    expect(api.deletedEntries, isEmpty);
+    expect(api.addedEntries, isEmpty);
+    expect(find.text('45,000원'), findsOneWidget);
+  });
+
+  testWidgets('delete reaches the server once the snackbar closes',
+      (tester) async {
+    final api = FakeLedgerApi(month: fakeMonth())..entriesResult = _entries;
+    await _pump(tester, api, '/ledger/item/3');
+
+    await tester.drag(find.text('45,000원'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(api.deletedEntries, [21]);
+  });
+
+  testWidgets('archived item hides its add button', (tester) async {
+    final items = [
+      for (final i in fakeItems)
+        i.id == 3
+            ? ItemView(
+                id: 3,
+                name: i.name,
+                ownerSeat: i.ownerSeat,
+                kind: i.kind,
+                archived: true,
+                monthTotal: i.monthTotal,
+                count: i.count)
+            : i,
+    ];
+    final api = FakeLedgerApi(month: fakeMonth(items: items))
+      ..entriesResult = _entries;
+    await _pump(tester, api, '/ledger/item/3');
+    expect(find.text('+ 장보기·외식 기록'), findsNothing);
+  });
+
+  testWidgets('settings lists archived items and can unarchive them',
+      (tester) async {
+    final api = FakeLedgerApi(month: fakeMonth())
+      ..itemsResult = [
+        ...fakeItems,
+        const ItemView(
+            id: 8,
+            name: '적금',
+            ownerSeat: 1,
+            kind: LedgerItemKind.variable,
+            archived: true),
+      ];
+    await _pump(tester, api, '/ledger/settings');
+
+    await tester.ensureVisible(find.text('적금'));
+    await tester.tap(find.text('적금'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('보관 풀기'));
+    await tester.pumpAndSettle();
+    expect(api.patchedItems.single.$1, 8);
+    expect(api.patchedItems.single.$2, {'archived': false});
+  });
+
+  testWidgets('기타 dialog offers only the name', (tester) async {
+    await _pump(tester, FakeLedgerApi(month: fakeMonth()), '/ledger/settings');
+    await tester.ensureVisible(find.text('기타'));
+    await tester.tap(find.text('기타'));
+    await tester.pumpAndSettle();
+    expect(find.text('고정 금액 (선택)'), findsNothing);
+    expect(find.text('고정비'), findsNothing);
   });
 
   testWidgets('tap an entry opens the sheet in edit mode', (tester) async {

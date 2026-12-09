@@ -11,7 +11,8 @@ final ledgerTodayProvider = Provider<DateTime Function()>((ref) => () {
     });
 
 /// 첫 화면에서 보고 있는 달(`YYYY-MM`). 기본은 이번 달, 계정이 바뀌면 리셋한다.
-final selectedMonthProvider = StateProvider<String>((ref) {
+/// 장부 화면을 완전히 나가면 버려져서 다시 들어오면 이번 달부터 본다.
+final selectedMonthProvider = StateProvider.autoDispose<String>((ref) {
   ref.watch(authProvider.select((s) => s.userId));
   return ledgerMonth(ref.watch(ledgerTodayProvider)());
 });
@@ -21,6 +22,12 @@ final ledgerMonthProvider = FutureProvider.autoDispose<MonthView?>((ref) {
   ref.watch(authProvider.select((s) => s.userId));
   final month = ref.watch(selectedMonthProvider);
   return ref.watch(ledgerApiProvider).month(month);
+});
+
+/// 설정 화면의 전체 항목(보관한 항목 포함).
+final ledgerItemsProvider = FutureProvider.autoDispose<List<ItemView>>((ref) {
+  ref.watch(authProvider.select((s) => s.userId));
+  return ref.watch(ledgerApiProvider).items();
 });
 
 /// 고른 달의 한 항목 기록.
@@ -37,4 +44,5 @@ final itemEntriesProvider =
 void refreshLedger(ProviderContainer container) {
   container.invalidate(ledgerMonthProvider);
   container.invalidate(itemEntriesProvider);
+  container.invalidate(ledgerItemsProvider);
 }

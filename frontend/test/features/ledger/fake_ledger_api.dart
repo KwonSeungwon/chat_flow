@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:gossiplog/features/ledger/state/ledger_api.dart';
 import 'package:gossiplog/features/ledger/state/ledger_models.dart';
 
@@ -83,6 +85,12 @@ class FakeLedgerApi implements LedgerApi {
   final patchedEntries = <(int, EntryInput)>[];
   final deletedEntries = <int>[];
 
+  /// 채우면 addEntry가 이 완료를 기다린다(느린 회선 흉내).
+  Completer<void>? addEntryGate;
+
+  /// 설정 화면의 전체 항목. null이면 장부 화면의 항목을 돌려준다.
+  List<ItemView>? itemsResult;
+
   FakeLedgerApi({Object? month}) : monthResult = month;
 
   T _take<T>(Object? v) {
@@ -147,6 +155,10 @@ class FakeLedgerApi implements LedgerApi {
   }
 
   @override
+  Future<List<ItemView>> items() async =>
+      itemsResult ?? (monthResult as MonthView?)?.items ?? const [];
+
+  @override
   Future<List<EntryView>> entries({String? month, int? itemId}) async {
     entriesCalls.add((month, itemId));
     return _take<List<EntryView>>(entriesResult);
@@ -154,6 +166,7 @@ class FakeLedgerApi implements LedgerApi {
 
   @override
   Future<EntryView> addEntry(EntryInput input) async {
+    if (addEntryGate != null) await addEntryGate!.future;
     if (addEntryError != null) _take<Object>(addEntryError);
     addedEntries.add(input);
     return _view(500 + addedEntries.length, input);

@@ -169,4 +169,14 @@ class LedgerControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ALREADY_IN_BOOK"));
     }
+
+    @Test
+    void items_returnsAllItems() throws Exception {
+        when(service.items(USER)).thenReturn(List.of(
+                new ItemView(10, "월세", 1, "FIXED", 850_000L, 25, false, true, false, 0, 0, null)));
+
+        mockMvc.perform(get("/api/ledger/items").header("X-User-Id", USER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].archived").value(true));
+    }
 }

@@ -21,39 +21,36 @@ class _ItemEntriesPageState extends ConsumerState<ItemEntriesPage> {
   /// 밀어서 지운 기록. 다시 읽기 전까지 목록에서 바로 뺀다.
   final _hidden = <int>{};
 
-  Future<void> _delete(EntryView e) async {
+  /// 목록에서 먼저 빼고, 되돌리기 스낵바가 그냥 닫히면 그때 서버에서 지운다.
+  /// 다시 만들지 않으니 담당자 스냅샷과 보관 항목 기록이 그대로 남는다.
+  void _delete(EntryView e) {
     setState(() => _hidden.add(e.id));
     final container = ProviderScope.containerOf(context, listen: false);
     final messenger = ScaffoldMessenger.of(context);
     final api = ref.read(ledgerApiProvider);
-    try {
-      await api.deleteEntry(e.id);
-    } on LedgerApiException catch (err) {
-      if (mounted) setState(() => _hidden.remove(e.id));
-      messenger.showSnackBar(SnackBar(content: Text(err.userMessage)));
-      return;
-    }
-    refreshLedger(container);
-    messenger.showSnackBar(SnackBar(
-      content: Text('${won(e.amount)} 기록을 지웠다'),
-      action: SnackBarAction(
-        label: '되돌리기',
-        onPressed: () async {
-          try {
-            await api.addEntry(EntryInput(
-              itemId: e.itemId,
-              amount: e.amount,
-              spentOn: e.spentOn,
-              memo: e.memo,
-              payerSeat: e.payerSeat,
-            ));
-          } on LedgerApiException catch (err) {
-            messenger.showSnackBar(SnackBar(content: Text(err.userMessage)));
-          }
-          refreshLedger(container);
-        },
-      ),
-    ));
+    messenger
+        .showSnackBar(SnackBar(
+          content: Text('${won(e.amount)} 기록을 지웠다'),
+          // 액션이 있어도 몇 초 뒤 닫혀야 실제 삭제가 나간다.
+          persist: false,
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(label: '되돌리기', onPressed: () {}),
+        ))
+        .closed
+        .then((reason) async {
+      if (reason == SnackBarClosedReason.action) {
+        if (mounted) setState(() => _hidden.remove(e.id));
+        return;
+      }
+      try {
+        await api.deleteEntry(e.id);
+      } on LedgerApiException catch (err) {
+        if (mounted) setState(() => _hidden.remove(e.id));
+        messenger.showSnackBar(SnackBar(content: Text(err.userMessage)));
+        return;
+      }
+      refreshLedger(container);
+    });
   }
 
   @override
@@ -122,7 +119,7 @@ class _ItemEntriesPageState extends ConsumerState<ItemEntriesPage> {
           );
         },
       ),
-      bottomNavigationBar: view == null || item == null
+      bottomNavigationBar: view == null || item == null || item.archived
           ? null
           : SafeArea(
               child: Padding(
