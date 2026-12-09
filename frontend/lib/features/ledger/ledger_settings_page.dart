@@ -199,6 +199,7 @@ class _Settings extends ConsumerWidget {
 
   static String _describe(ItemView item) {
     if (item.other) return '담당 없이 아무나 쓰는 항목';
+    if (item.archived) return '보관됨, 이번 달 기록만 남아 있다';
     if (!item.isFixed) return '변동비, 쓸 때마다 적기';
     final amount =
         item.fixedAmount == null ? '금액은 그때그때' : won(item.fixedAmount!);
@@ -358,11 +359,13 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
           TextButton(
             onPressed: _busy
                 ? null
-                : () => _run((api) =>
-                    api.patchItem(widget.item!.id, {'archived': true})),
+                : () => _run((api) => api.patchItem(
+                    widget.item!.id, {'archived': !widget.item!.archived})),
             style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error),
-            child: const Text('보관'),
+                foregroundColor: widget.item!.archived
+                    ? null
+                    : Theme.of(context).colorScheme.error),
+            child: Text(widget.item!.archived ? '보관 풀기' : '보관'),
           ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

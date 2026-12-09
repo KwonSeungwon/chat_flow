@@ -63,7 +63,11 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
       return 2;
     }
 
-    final list = [...widget.view.items];
+    // 보관한 항목은 새로 고를 수 없다. 고치는 기록의 원래 항목은 남긴다.
+    final list = [
+      for (final i in widget.view.items)
+        if (!i.archived || i.id == widget.edit?.itemId) i,
+    ];
     final order = {for (var i = 0; i < list.length; i++) list[i].id: i};
     list.sort((a, b) {
       final r = rank(a).compareTo(rank(b));

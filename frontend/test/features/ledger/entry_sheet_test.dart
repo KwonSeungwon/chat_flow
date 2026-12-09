@@ -7,9 +7,11 @@ import 'package:gossiplog/features/ledger/state/ledger_api.dart';
 import 'package:gossiplog/features/ledger/state/ledger_provider.dart';
 import 'package:gossiplog/features/ledger/widgets/entry_sheet.dart';
 
+import 'package:gossiplog/features/ledger/state/ledger_models.dart';
+
 import 'fake_ledger_api.dart';
 
-Widget _app(FakeLedgerApi api) => ProviderScope(
+Widget _app(FakeLedgerApi api, {MonthView? view}) => ProviderScope(
       overrides: [
         ledgerApiProvider.overrideWithValue(api),
         ledgerTodayProvider.overrideWithValue(() => DateTime(2026, 12, 9)),
@@ -18,7 +20,8 @@ Widget _app(FakeLedgerApi api) => ProviderScope(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => showEntrySheet(context, view: fakeMonth()),
+              onPressed: () =>
+                  showEntrySheet(context, view: view ?? fakeMonth()),
               child: const Text('OPEN'),
             ),
           ),
@@ -26,12 +29,13 @@ Widget _app(FakeLedgerApi api) => ProviderScope(
       ),
     );
 
-Future<void> _open(WidgetTester tester, FakeLedgerApi api) async {
+Future<void> _open(WidgetTester tester, FakeLedgerApi api,
+    {MonthView? view}) async {
   // iPhone 13/14 화면 크기.
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(_app(api));
+  await tester.pumpWidget(_app(api, view: view));
   await tester.tap(find.text('OPEN'));
   await tester.pumpAndSettle();
 }
@@ -159,5 +163,22 @@ void main() {
           isTrue,
           reason: 'chip $i out of order');
     }
+  });
+
+  testWidgets('archived items are not offered as chips', (tester) async {
+    final items = [
+      ...fakeItems,
+      const ItemView(
+          id: 7,
+          name: '보관한 적금',
+          ownerSeat: 1,
+          kind: LedgerItemKind.variable,
+          archived: true,
+          monthTotal: 1000,
+          count: 1),
+    ];
+    await _open(tester, FakeLedgerApi(), view: fakeMonth(items: items));
+    expect(find.text('구독료'), findsOneWidget);
+    expect(find.text('보관한 적금'), findsNothing);
   });
 }

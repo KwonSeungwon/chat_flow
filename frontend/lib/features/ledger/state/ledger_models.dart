@@ -103,6 +103,7 @@ class ItemView {
   final int? fixedAmount;
   final int? dueDay;
   final bool other;
+  final bool archived;
   final bool paid;
   final int monthTotal;
   final int count;
@@ -116,6 +117,7 @@ class ItemView {
     this.fixedAmount,
     this.dueDay,
     this.other = false,
+    this.archived = false,
     this.paid = false,
     this.monthTotal = 0,
     this.count = 0,
@@ -132,6 +134,7 @@ class ItemView {
         fixedAmount: _int(j['fixedAmount']),
         dueDay: _int(j['dueDay']),
         other: j['other'] as bool? ?? false,
+        archived: j['archived'] as bool? ?? false,
         paid: j['paid'] as bool? ?? false,
         monthTotal: _int(j['monthTotal']) ?? 0,
         count: _int(j['count']) ?? 0,
