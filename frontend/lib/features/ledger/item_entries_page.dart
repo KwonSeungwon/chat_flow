@@ -58,22 +58,8 @@ class _ItemEntriesPageState extends ConsumerState<ItemEntriesPage> {
       refreshLedger(container);
     }
 
-    _pending[e.id] = commit;
-    messenger
-        .showSnackBar(SnackBar(
-          content: Text('${won(e.amount)} 기록을 지웠다'),
-          // 액션이 있어도 몇 초 뒤 닫혀야 실제 삭제가 나간다. 스크린리더 사용자는
-          // 되돌리기에 닿을 때까지 남긴다(화면을 떠나면 dispose에서 확정).
-          persist: MediaQuery.accessibleNavigationOf(context),
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(label: '되돌리기', onPressed: () {}),
-        ))
-        .closed
-        .then((reason) {
-      if (reason != SnackBarClosedReason.action) {
-        commit();
-        return;
-      }
+    // 되돌리기는 누르는 순간 처리한다(닫히는 애니메이션을 기다리지 않는다).
+    void undo() {
       if (settled) {
         messenger
             .showSnackBar(const SnackBar(content: Text('이미 지운 기록이라 되돌리지 못했다')));
@@ -82,6 +68,20 @@ class _ItemEntriesPageState extends ConsumerState<ItemEntriesPage> {
       settled = true;
       _pending.remove(e.id);
       if (mounted) setState(() => _hidden.remove(e.id));
+    }
+
+    _pending[e.id] = commit;
+    final controller = messenger.showSnackBar(SnackBar(
+      content: Text('${won(e.amount)} 기록을 지웠다'),
+      // 액션이 있어도 몇 초 뒤 닫혀야 실제 삭제가 나간다. 스크린리더 사용자는
+      // 되돌리기에 닿을 때까지 남긴다(화면을 떠나면 dispose에서 확정).
+      persist: MediaQuery.accessibleNavigationOf(context),
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(label: '되돌리기', onPressed: undo),
+    ));
+    controller.closed.then((reason) {
+      // 되돌리기를 눌렀으면 이미 settled다. 그 밖에 닫히면 삭제를 확정한다.
+      if (reason != SnackBarClosedReason.action) commit();
     });
   }
 
