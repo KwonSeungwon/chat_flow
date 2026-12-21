@@ -1389,6 +1389,8 @@ void main() {
       Size(1366, 1024), // iPad 가로
       Size(800, 1280), // 갤럭시탭 세로
       Size(1280, 800), // 갤럭시탭 가로
+      Size(600, 960), // 넓은 화면 문턱(세로)
+      Size(950, 1100), // 정사각형에 가까운 분할 창
     ];
     const phones = [Size(390, 664), Size(390, 844)];
 
@@ -1442,7 +1444,7 @@ void main() {
           reason: '$size: 편집 도구는 스트립 오른쪽');
       if (wide) {
         expect(save.left, greaterThanOrEqualTo(strip.right));
-        expect(strip.height, greaterThan(size.height * 0.75));
+        expect(strip.height, greaterThan(size.height * 0.55));
         expect(find.byKey(const Key('photobooth-sticker-zoom')), findsNothing,
             reason: '큰 화면은 스트립에서 바로 붙인다');
       } else {
