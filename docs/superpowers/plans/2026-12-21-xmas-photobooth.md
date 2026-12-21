@@ -44,8 +44,42 @@
 ### Task 4: 리뷰·배포
 - [ ] reviewer 검토 반영 → APK 3.0.10 → develop 머지 → CI → helm 태그 → 배포 → prod 모바일 화면 확인.
 
+## v2 (2026-12-21 추가 요청): 필터·눈송이·얼굴 스티커·태블릿
+
+브랜치 `feature/photobooth-v2`. 기능마다 실패 테스트 먼저, 기능마다 커밋.
+
+### Task 5: 필터
+- [x] `photo_filter.dart`: `PhotoFilter` 4종(원본/흑백/촛불/겨울), 5x4 색행렬, SVG feColorMatrix 값(웹 미리보기용, 오프셋 /255).
+- [x] 합성: 칸 사진을 그릴 때 `ColorFilter.matrix`. 합성 옵션을 `StripStyle`(프레임·문구·필터·눈·스티커)로 묶는다.
+- [x] 미리보기: Android는 `ColorFiltered`, 웹은 video 요소에 같은 행렬의 CSS SVG 필터(플랫폼 뷰라 ColorFiltered가 안 먹는다). 정지 화면·썸네일도 같은 필터.
+- [x] 결과 화면에서 바꾸면 다시 합성(기존 세대 번호 경쟁 처리).
+- → 확인: 합성 픽셀 테스트(흑백 r=g=b, 촛불 r>b, 겨울 b>r), 페이지 테스트로 미리보기 필터·재합성.
+
+### Task 6: 눈송이
+- [x] `snowfall.dart`: 시드 고정 입자, 미리보기 오버레이(기본 켬, disableAnimations면 정지), 합성용 칸 눈.
+- [x] 결과 화면 "사진에 눈" 켜기/끄기, 시드는 결과마다 하나로 고정해 재합성해도 같다.
+- → 확인: 같은 시드 같은 바이트, 다른 시드 다른 바이트, 애니메이션 끄기 테스트.
+
+### Task 7: 얼굴 스티커
+- [x] `stickers.dart`: 스티커 5종 벡터 페인터, `PlacedSticker`(칸 번호·칸 정규 좌표·칸 폭 비율 크기·회전).
+- [x] 합성: 칸 안에 스티커를 그린다(필터·눈 위). 화면은 스티커 없는 바탕 PNG + 같은 페인터 오버레이, 저장용 PNG는 스티커 포함.
+- [x] 편집: 끌기, 두 손가락 확대/회전, 모서리 손잡이(마우스), 삭제. 폰은 칸 하나를 크게 보여 주는 편집 화면.
+- [x] 얼굴 자동 배치: `FaceFinder` 인터페이스. 웹 MediaPipe FaceDetector(0.10.35, 처음 쓸 때 로드), Android ML Kit(google_mlkit_face_detection 0.14.0). 실패·미지원이면 칸 가운데.
+- → 확인: 재합성 뒤 같은 칸 위치 픽셀, 가짜 FaceFinder로 자동 배치/실패 경로.
+
+### Task 8: 태블릿
+- [x] 넓은 화면(짧은 변 ≥ 600 또는 폭 ≥ 900)에서 촬영·결과를 좌우 배치. 미리보기는 늘 4:3(저장 칸과 같은 구도).
+- → 확인: 1024x1366, 1366x1024, 800x1280, 1280x800, 390x664, 390x844에서 넘침 없음·좌우 배치 테스트.
+
+### Task 9: 마무리
+- [x] 설계 문서 범위·외부 의존 갱신, 전체 테스트·analyze·web/apk 빌드, 화면 캡처, reviewer 검토.
+
 ## 진행 메모
 
 - Task 1~3 완료(483cbd0, 3e05b53, c457f5e). camera 0.12.0+2(camera_web 0.3.6, camerax 0.7.2) — 0.12.1+는 Flutter 3.44 필요.
 - 칸은 4:3 가로(둘이 나란히). 웹은 camera_web이 미리보기·사진을 모두 뒤집어 주고, Android는 사진을 원래 방향으로 줘서 합성 때 뒤집는다(`capturesMirrored`).
 - 다음: Task 4. 실기기 확인 필요 — iPhone Safari 카메라·저장, Android 전면 미리보기 반전 여부.
+- v2(2026-12-21, `feature/photobooth-v2`): Task 5~9 완료. 필터 da7a3dc, 눈 148ca84, 스티커 a3154d6, 얼굴 자동 배치 039a623, 태블릿 09ec2c8, 문서·넓은 결과 246c134, 리뷰 반영 2850461, 문턱 크기 테스트 1c80fc7. 테스트 161개(포토부스) / 전체 858개 통과, web·apk release 빌드 성공.
+- APK 73.6MB → 101.7MB(ML Kit 번들 모델 3개 ABI, +28MB). 줄이려면 Play 서비스 비번들 모델(`play-services-mlkit-face-detection`)로 바꾸는 방법이 있다(미적용).
+- Chrome(가짜 웹캠 + 실제 인물 사진)에서 MediaPipe 인식·CSS 필터·스티커 자동 배치·저장 PNG까지 확인. 실기기 확인 필요: iPad/iPhone Safari에서 video에 건 SVG 필터가 보이는지와 MediaPipe wasm 속도, 갤럭시탭 가로(자연 방향 가로)에서 미리보기·저장 구도, Android ML Kit 인식 좌표(EXIF 회전).
+- 다음: push·develop 머지·배포는 이번 범위 밖(사용자 지시: push하지 않음).

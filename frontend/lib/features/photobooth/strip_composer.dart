@@ -2,8 +2,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/foundation.dart' show immutable, listEquals;
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'frame_decor.dart';
+import 'photo_filter.dart';
+import 'snowfall.dart';
+import 'stickers.dart';
 
 /// 크리스마스 프레임 3종. 장식은 [paintStrip]이 캔버스에 직접 그린다.
 enum XmasFrame {
@@ -54,6 +59,45 @@ enum XmasFrame {
   final Color placeholder;
 }
 
+/// 결과 화면에서 바꿀 수 있는 꾸미기 값. 바꾸면 같은 원본으로 다시 합성한다.
+@immutable
+class StripStyle {
+  const StripStyle({
+    this.frame = XmasFrame.snowNight,
+    this.caption = defaultCaption,
+    this.filter = PhotoFilter.original,
+    this.snowSeed,
+    this.stickers = const [],
+  });
+
+  final XmasFrame frame;
+  final String caption;
+  final PhotoFilter filter;
+
+  /// 칸 위에 뿌리는 눈의 시드. null이면 눈을 뿌리지 않는다.
+  final int? snowSeed;
+
+  /// 칸 위 스티커(칸 좌표).
+  final List<PlacedSticker> stickers;
+
+  /// 화면 바탕용: 스티커만 뺀 같은 꾸미기.
+  StripStyle withoutStickers() => StripStyle(
+      frame: frame, caption: caption, filter: filter, snowSeed: snowSeed);
+
+  @override
+  bool operator ==(Object other) =>
+      other is StripStyle &&
+      other.frame == frame &&
+      other.caption == caption &&
+      other.filter == filter &&
+      other.snowSeed == snowSeed &&
+      listEquals(other.stickers, stickers);
+
+  @override
+  int get hashCode =>
+      Object.hash(frame, caption, filter, snowSeed, Object.hashAll(stickers));
+}
+
 /// 1200x3600 스트립 안의 칸 배치. 칸은 4:3 가로(둘이 나란히 서는 구도).
 class StripLayout {
   StripLayout._();
@@ -75,6 +119,49 @@ class StripLayout {
 
   /// 마지막 칸 아래, 문구가 들어가는 띠의 위쪽 경계.
   static double get captionTop => cells.last.bottom;
+
+  /// 하단 문구 한 줄의 최대 폭. 양옆 장식(문구 끝에서 86px 밖, 반폭 약 60px)이
+  /// 스트립 안에 남도록 1200에서 양쪽 180씩 뺀다.
+  static const double captionMaxWidth = 840;
+}
+
+const defaultCaption = 'Merry Christmas';
+
+/// 하단 문구 글자 수 상한(grapheme 기준, 이모지 묶음은 한 글자).
+const captionMaxChars = 20;
+
+const double captionBaseFontSize = 104;
+const double _captionMinFontSize = 36;
+const double _captionLetterSpacing = -2;
+
+/// 사용자가 입력한 문구를 다듬는다. 비면 기본 문구, 길면 [captionMaxChars]에서 자른다.
+String normalizeCaption(String raw) {
+  final t = raw.trim();
+  if (t.isEmpty) return defaultCaption;
+  return t.characters.take(captionMaxChars).toString();
+}
+
+/// [text]를 [size]로 한 줄에 그렸을 때의 폭.
+double captionWidth(String text, double size, {String? fontFamily}) {
+  final p = _line(
+      text, const Color(0xFF000000), size, FontWeight.w700, fontFamily,
+      letterSpacing: _captionLetterSpacing);
+  return p.maxIntrinsicWidth;
+}
+
+/// 문구가 [StripLayout.captionMaxWidth]를 넘지 않는 가장 큰 글자 크기(기본 104).
+double captionFontSize(String text, {String? fontFamily}) {
+  final base = captionWidth(text, captionBaseFontSize, fontFamily: fontFamily);
+  if (base <= StripLayout.captionMaxWidth) return captionBaseFontSize;
+  var size = (captionBaseFontSize * StripLayout.captionMaxWidth / base)
+      .floorToDouble();
+  // 자간은 크기와 무관한 고정값이라 비례 계산이 조금 어긋날 수 있어 맞을 때까지 줄인다.
+  while (size > _captionMinFontSize &&
+      captionWidth(text, size, fontFamily: fontFamily) >
+          StripLayout.captionMaxWidth) {
+    size -= 2;
+  }
+  return size;
 }
 
 /// [src] 원본에서 [dst] 비율로 가운데를 잘라낼 영역. 찌그러뜨리지 않고 칸을 꽉 채운다.
@@ -100,6 +187,10 @@ Future<Uint8List> composeStrip(
   DateTime date, {
   bool mirror = false,
   String? fontFamily,
+  String caption = defaultCaption,
+  PhotoFilter filter = PhotoFilter.original,
+  int? snowSeed,
+  List<PlacedSticker> stickers = const [],
 }) async {
   if (shots.length != 4) {
     throw ArgumentError.value(shots.length, 'shots', '사진은 네 장이어야 합니다');
@@ -112,7 +203,11 @@ Future<Uint8List> composeStrip(
       date: date,
       shots: shots,
       mirror: mirror,
-      fontFamily: fontFamily);
+      fontFamily: fontFamily,
+      caption: caption,
+      filter: filter,
+      snowSeed: snowSeed,
+      stickers: stickers);
   final picture = recorder.endRecording();
   final image = await picture.toImage(
       StripLayout.width.toInt(), StripLayout.height.toInt());
@@ -133,6 +228,10 @@ void paintStrip(
   List<ui.Image>? shots,
   bool mirror = false,
   String? fontFamily,
+  String caption = defaultCaption,
+  PhotoFilter filter = PhotoFilter.original,
+  int? snowSeed,
+  List<PlacedSticker> stickers = const [],
 }) {
   const full = Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height);
   canvas.drawRect(
@@ -161,9 +260,21 @@ void paintStrip(
         canvas.translate(-cell.center.dx, 0);
       }
       canvas.drawImageRect(
-          shot, src, cell, Paint()..filterQuality = FilterQuality.high);
+          shot,
+          src,
+          cell,
+          Paint()
+            ..filterQuality = FilterQuality.high
+            ..colorFilter = filter.colorFilter);
     }
     canvas.restore();
+    // 칸 위 눈은 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
+    if (shot != null && snowSeed != null) {
+      canvas.save();
+      canvas.clipRRect(rrect);
+      paintCellSnow(canvas, cell, snowSeed, i);
+      canvas.restore();
+    }
     canvas.drawRRect(
       rrect,
       Paint()
@@ -174,15 +285,29 @@ void paintStrip(
   }
 
   paintForeground(canvas, frame);
-  _paintCaption(canvas, frame, date, fontFamily);
+  // 스티커는 칸 테두리·장식보다 위에 칸으로 잘라 그린다. 화면은 바탕 PNG 위에
+  // 스티커를 덮어 그리므로 저장본도 같은 순서여야 한다.
+  if (shots != null && stickers.isNotEmpty) {
+    for (var i = 0; i < 4; i++) {
+      final cell = StripLayout.cells[i];
+      canvas.save();
+      canvas.clipRRect(RRect.fromRectAndRadius(
+          cell, const Radius.circular(StripLayout.cellRadius)));
+      for (final s in stickers) {
+        if (s.cell == i) paintPlacedSticker(canvas, s, cell);
+      }
+      canvas.restore();
+    }
+  }
+  _paintCaption(canvas, frame, date, fontFamily, normalizeCaption(caption));
 }
 
-void _paintCaption(
-    Canvas canvas, XmasFrame frame, DateTime date, String? fontFamily) {
+void _paintCaption(Canvas canvas, XmasFrame frame, DateTime date,
+    String? fontFamily, String caption) {
   final top = StripLayout.captionTop;
-  final title = _line(
-      'Merry Christmas', frame.ink, 104, FontWeight.w700, fontFamily,
-      letterSpacing: -2);
+  final size = captionFontSize(caption, fontFamily: fontFamily);
+  final title = _line(caption, frame.ink, size, FontWeight.w700, fontFamily,
+      letterSpacing: _captionLetterSpacing);
   final dateLine = _line(
       stripDateLabel(date), frame.subInk, 42, FontWeight.w500, fontFamily,
       letterSpacing: 4);
@@ -191,9 +316,11 @@ void _paintCaption(
       letterSpacing: 1);
 
   const cx = StripLayout.width / 2;
-  final titleY = top + 30;
+  // 글자를 줄여도 날짜·gossiplog 자리는 그대로 두고, 문구는 원래 줄 높이 안에서 가운데에 놓는다.
+  final slotHeight = title.height * captionBaseFontSize / size;
+  final titleY = top + 30 + (slotHeight - title.height) / 2;
   canvas.drawParagraph(title, Offset(cx - title.maxIntrinsicWidth / 2, titleY));
-  final dateY = titleY + title.height - 6;
+  final dateY = top + 30 + slotHeight - 6;
   canvas.drawParagraph(
       dateLine, Offset(cx - dateLine.maxIntrinsicWidth / 2, dateY));
   canvas.drawParagraph(brand,

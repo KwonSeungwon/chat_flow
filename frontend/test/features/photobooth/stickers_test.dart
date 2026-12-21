@@ -1,0 +1,182 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gossiplog/features/photobooth/photo_filter.dart';
+import 'package:gossiplog/features/photobooth/stickers.dart';
+import 'package:gossiplog/features/photobooth/strip_composer.dart';
+
+Future<ui.Image> _solid(Color c, {int w = 400, int h = 300}) async {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawRect(
+      Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..color = c);
+  final p = recorder.endRecording();
+  final img = await p.toImage(w, h);
+  p.dispose();
+  return img;
+}
+
+class _Px {
+  _Px(this.data);
+  final ByteData data;
+  List<int> at(Offset o) {
+    final i = (o.dy.round() * 1200 + o.dx.round()) * 4;
+    return [data.getUint8(i), data.getUint8(i + 1), data.getUint8(i + 2)];
+  }
+}
+
+Future<_Px> _decode(Uint8List png) async {
+  final codec = await ui.instantiateImageCodec(png);
+  final img = (await codec.getNextFrame()).image;
+  final data = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+  img.dispose();
+  return _Px(data);
+}
+
+bool _isNoseRed(List<int> p) => p[0] > 150 && p[1] < 90 && p[2] < 110;
+
+/// 칸 정규 좌표(0..1)를 1200x3600 픽셀로.
+Offset _inCell(int cell, double nx, double ny) {
+  final c = StripLayout.cells[cell];
+  return Offset(c.left + nx * c.width, c.top + ny * c.height);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final date = DateTime(2026, 12, 25);
+  const gray = Color(0xFF8A9099);
+
+  test('크리스마스 스티커 다섯 가지', () {
+    expect(StickerKind.values.map((k) => k.label),
+        ['루돌프 코', '산타 모자', '사슴뿔', '리본', '별']);
+  });
+
+  test('PlacedSticker는 크기와 위치를 칸 안 범위로 묶는다', () {
+    const s = PlacedSticker(
+        id: 1, kind: StickerKind.star, cell: 0, center: Offset(0.5, 0.5));
+    final moved = s.moveBy(const Offset(3, -2));
+    expect(moved.center, const Offset(1, 0));
+    expect(s.scaleBy(100).width, PlacedSticker.maxWidth);
+    expect(s.scaleBy(0.001).width, PlacedSticker.minWidth);
+  });
+
+  group('합성에 스티커를 칸 좌표로 그린다', () {
+    late List<ui.Image> shots;
+    setUpAll(() async {
+      final s = await _solid(gray);
+      shots = [s, s, s, s];
+    });
+
+    const nose = PlacedSticker(
+        id: 1,
+        kind: StickerKind.rudolphNose,
+        cell: 2,
+        center: Offset(0.3, 0.6),
+        width: 0.2);
+
+    test('스티커 자리에 스티커 색이 들어가고, 다른 칸에는 없다', () async {
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.snowNight, date,
+          stickers: const [nose]));
+      expect(_isNoseRed(px.at(_inCell(2, 0.3, 0.6))), isTrue);
+      expect(_isNoseRed(px.at(_inCell(1, 0.3, 0.6))), isFalse);
+      expect(_isNoseRed(px.at(_inCell(2, 0.7, 0.6))), isFalse);
+    });
+
+    test('프레임·필터를 바꿔 다시 합성해도 같은 칸 위치에 그대로 있다', () async {
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.snowWhite, date,
+          filter: PhotoFilter.mono, snowSeed: 9, stickers: const [nose]));
+      expect(_isNoseRed(px.at(_inCell(2, 0.3, 0.6))), isTrue,
+          reason: '스티커는 필터를 먹지 않는다');
+    });
+
+    test('사진을 좌우로 뒤집어 합성해도 스티커는 화면에 보이는 자리 그대로', () async {
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.snowNight, date,
+          mirror: true, stickers: const [nose]));
+      expect(_isNoseRed(px.at(_inCell(2, 0.3, 0.6))), isTrue);
+      expect(_isNoseRed(px.at(_inCell(2, 0.7, 0.6))), isFalse);
+    });
+
+    test('스티커는 칸 위 장식(호랑가시)보다 위에 그린다(화면 오버레이와 같은 순서)', () async {
+      final c = StripLayout.cells[0];
+      final s = PlacedSticker(
+          id: 3,
+          kind: StickerKind.rudolphNose,
+          cell: 0,
+          center: Offset(40 / c.width, 40 / c.height),
+          width: 0.15);
+      // 산타 레드는 1컷 왼쪽 위 모서리에 호랑가시를 얹는다. 칸 안에서 잎이 보이는 점을 찾는다.
+      final plain =
+          await _decode(await composeStrip(shots, XmasFrame.santaRed, date));
+      final rrect = RRect.fromRectAndRadius(
+          c, const Radius.circular(StripLayout.cellRadius));
+      Offset? leaf;
+      for (var y = 10.0; y < 70 && leaf == null; y++) {
+        for (var x = 10.0; x < 70; x++) {
+          final p = Offset(c.left + x, c.top + y);
+          final v = plain.at(p);
+          if (rrect.deflate(6).contains(p) && v[1] > v[0] + 30) {
+            leaf = p;
+            break;
+          }
+        }
+      }
+      expect(leaf, isNotNull, reason: '칸 안에 호랑가시 잎이 있어야 이 테스트가 의미 있다');
+      final px = await _decode(
+          await composeStrip(shots, XmasFrame.santaRed, date, stickers: [s]));
+      final got = px.at(leaf!);
+      expect(got[1], lessThanOrEqualTo(got[0]),
+          reason: '잎($leaf)의 초록이 아니라 루돌프 코가 보여야 한다: $got');
+    });
+
+    test('칸 가장자리에 걸친 스티커는 칸 밖으로 넘치지 않는다', () async {
+      const edge = PlacedSticker(
+          id: 2,
+          kind: StickerKind.rudolphNose,
+          cell: 0,
+          center: Offset(0.5, 1),
+          width: 0.4);
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.snowNight, date,
+          stickers: const [edge]));
+      expect(_isNoseRed(px.at(_inCell(0, 0.5, 0.97))), isTrue);
+      final below = StripLayout.cells[0].bottom + 14;
+      expect(_isNoseRed(px.at(Offset(StripLayout.cells[0].center.dx, below))),
+          isFalse);
+    });
+  });
+
+  group('얼굴 위치에 맞춰 놓기', () {
+    // 칸 정규 좌표의 얼굴(가운데, 칸 폭의 30%).
+    const face = Rect.fromLTWH(0.35, 0.3, 0.3, 0.4);
+
+    test('루돌프 코는 얼굴 가운데 아래쪽, 얼굴보다 작게', () {
+      final s = placeOnFace(StickerKind.rudolphNose, 1, face, id: 7);
+      expect(s.cell, 1);
+      expect(s.id, 7);
+      expect(s.center.dx, closeTo(0.5, 0.01));
+      expect(s.center.dy, inExclusiveRange(face.center.dy, face.bottom));
+      expect(s.width, lessThan(face.width * 0.5));
+    });
+
+    test('산타 모자·사슴뿔·별은 머리 위, 얼굴보다 넓거나 비슷하게', () {
+      for (final k in [StickerKind.santaHat, StickerKind.antlers]) {
+        final s = placeOnFace(k, 0, face, id: 1);
+        expect(s.center.dy, lessThan(face.top + face.height * 0.2),
+            reason: k.name);
+        expect(s.width, greaterThan(face.width), reason: k.name);
+      }
+      final star = placeOnFace(StickerKind.star, 0, face, id: 1);
+      expect(star.center.dy, lessThan(face.top));
+    });
+
+    test('리본은 머리 옆 위', () {
+      final s = placeOnFace(StickerKind.ribbon, 0, face, id: 1);
+      expect(s.center.dx, greaterThan(face.center.dx));
+      expect(s.center.dy, lessThan(face.center.dy));
+    });
+  });
+}

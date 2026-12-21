@@ -7,19 +7,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'booth_camera.dart';
+import 'booth_controls.dart';
+import 'photo_filter.dart';
+import 'photo_input.dart';
+import 'face_finder.dart';
+import 'snowfall.dart';
+import 'sticker_canvas.dart';
+import 'stickers.dart';
 import 'strip_composer.dart';
-import 'strip_saver.dart';
+import 'strip_share.dart';
 
 enum _Stage { frame, capture, result }
 
+/// 플래시가 켜졌다가 사라지는 시간.
+const _flashFade = Duration(milliseconds: 280);
+
 enum _Cam { loading, ready, unavailable }
+
+/// 태블릿처럼 넓은 화면(짧은 변 600 이상이거나 폭 900 이상)이면 좌우로 나눠 놓는다.
+bool isWideBooth(Size size) => size.shortestSide >= 600 || size.width >= 900;
 
 /// 크리스마스 네컷: 프레임 고르기 → 네 장 연속 촬영 → 결과 저장.
 class PhotoboothPage extends ConsumerStatefulWidget {
   const PhotoboothPage({super.key});
 
+  /// 기본 타이머. 프레임 고르기에서 [timerChoices] 중 하나로 바꿀 수 있다.
   static const countdownSeconds = 3;
+  static const timerChoices = [3, 5, 10];
   static const shotCount = 4;
+
+  /// 컷 사이에 방금 찍은 장면을 멈춰 보여 주는 시간.
+  static const freezeDuration = Duration(milliseconds: 700);
 
   @override
   ConsumerState<PhotoboothPage> createState() => _PhotoboothPageState();
@@ -29,13 +47,23 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     with WidgetsBindingObserver {
   _Stage _stage = _Stage.frame;
   XmasFrame _frame = XmasFrame.snowNight;
+  PhotoFilter _filter = PhotoFilter.original;
+  // 미리보기에 눈 내리기 / 결과 칸에 눈 뿌리기. 결과의 눈 배치는 [_snowSeed]로 고정한다.
+  bool _snowPreview = true;
+  bool _snowOnStrip = true;
+  int _snowSeed = 0;
 
   BoothCamera? _camera;
   _Cam _cam = _Cam.loading;
+  CameraIssue _camIssue = CameraIssue.unknown;
   final List<Uint8List> _shots = [];
   bool _running = false;
   int? _count;
   bool _flash = false;
+  int _countdownSeconds = PhotoboothPage.countdownSeconds;
+  // 컷 사이에 멈춰 보여 줄 방금 찍은 사진.
+  Uint8List? _freezeShot;
+  Timer? _freezeTimer;
   bool _shotFailed = false;
   bool _composing = false;
   String? _notice;
@@ -43,9 +71,52 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Timer? _flashTimer;
   bool _disposed = false;
 
+  // 저장본(스티커 포함)과 화면 바탕(스티커 없음). 스티커가 없으면 둘은 같은 바이트다.
   Uint8List? _strip;
+  Uint8List? _basePng;
+  StripStyle _baseStyle = const StripStyle();
   DateTime? _takenAt;
   bool _saving = false;
+
+  // 결과 화면에서 프레임을 바꿀 때 다시 합성할 원본(찍은 컷 또는 고른 사진).
+  List<Uint8List> _sources = const [];
+  bool _sourcesMirror = false;
+  // 화면의 스트립에 들어간 꾸미기 값. 다시 합성이 실패하면 선택을 이 값으로 되돌린다.
+  StripStyle _stripStyle = const StripStyle();
+  // 화면의 스트립에 들어간 문구 입력값. 다시 합성이 실패하면 입력칸을 이 값으로 되돌린다.
+  String _stripCaptionText = '';
+  // 합성 요청마다 올린다. 늦게 끝난 앞선 합성은 결과를 버린다.
+  int _composeGen = 0;
+  bool _recomposing = false;
+
+  // 스티커. 칸 좌표로 들고 있다가 손을 뗀 뒤 잠깐 기다려 저장본에 넣는다.
+  List<PlacedSticker> _stickers = const [];
+  int? _selectedSticker;
+  int _nextStickerId = 1;
+  int _stickerCell = 0;
+  Timer? _stickerDebounce;
+  // 손가락으로 옮기는 중이거나 저장본에 넣기 전(저장 잠금).
+  bool _stickersPending = false;
+  // 폰에서 칸 하나를 크게 보고 붙이는 중이면 그 칸.
+  int? _zoomCell;
+  bool _autoFace = true;
+  bool _findingFaces = false;
+  // 지금 결과 원본에서 찾은 얼굴(칸 정규 좌표). 같은 원본이면 다시 찾지 않는다.
+  List<List<Rect>>? _faces;
+  List<Uint8List>? _facesFor;
+
+  // 하단 문구. 프레임 고르기와 결과 화면이 같은 입력값을 쓴다.
+  final _captionCtl = TextEditingController();
+  Timer? _captionDebounce;
+  String get _caption => normalizeCaption(_captionCtl.text);
+
+  StripStyle get _style => StripStyle(
+        frame: _frame,
+        caption: _caption,
+        filter: _filter,
+        snowSeed: _snowOnStrip ? _snowSeed : null,
+        stickers: _stickers,
+      );
 
   @override
   void initState() {
@@ -67,6 +138,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _running = false;
         _count = null;
         _flash = false;
+        _freezeShot = null;
         _cam = _Cam.loading;
       });
     } else if (state == AppLifecycleState.resumed && _camera == null) {
@@ -80,6 +152,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _disposed = true;
     _stopTimers();
     _releaseCamera();
+    _captionDebounce?.cancel();
+    _stickerDebounce?.cancel();
+    _captionCtl.dispose();
     super.dispose();
   }
 
@@ -88,6 +163,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _tick = null;
     _flashTimer?.cancel();
     _flashTimer = null;
+    _freezeTimer?.cancel();
+    _freezeTimer = null;
   }
 
   void _releaseCamera() {
@@ -100,12 +177,29 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   void _startCapture() {
     _stopTimers();
+    _captionDebounce?.cancel();
+    _captionDebounce = null;
+    _stickerDebounce?.cancel();
+    _stickerDebounce = null;
+    _composeGen++;
+    _snowSeed = ref.read(photoboothSeedProvider)();
     setState(() {
+      _recomposing = false;
+      _stickers = const [];
+      _selectedSticker = null;
+      _stickersPending = false;
+      _zoomCell = null;
+      _stickerCell = 0;
+      _findingFaces = false;
+      _faces = null;
+      _facesFor = null;
+      _sources = const [];
       _stage = _Stage.capture;
       _shots.clear();
       _strip = null;
       _running = false;
       _count = null;
+      _freezeShot = null;
       _shotFailed = false;
       _notice = null;
     });
@@ -124,11 +218,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         return;
       }
       setState(() => _cam = _Cam.ready);
-    } catch (_) {
+    } catch (e) {
       await cam.dispose();
       if (_disposed || _camera != cam) return;
       _camera = null;
-      setState(() => _cam = _Cam.unavailable);
+      setState(() {
+        _cam = _Cam.unavailable;
+        _camIssue = cameraIssueOf(e);
+      });
     }
   }
 
@@ -143,8 +240,22 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _countdown();
   }
 
+  /// 멈추기. 찍은 컷은 남기고 카운트다운·정지 화면을 끝낸다. 셔터로 이어 찍는다.
+  void _stopRun() {
+    _stopTimers();
+    setState(() {
+      _running = false;
+      _count = null;
+      _flash = false;
+      _freezeShot = null;
+    });
+  }
+
   void _countdown() {
-    setState(() => _count = PhotoboothPage.countdownSeconds);
+    setState(() {
+      _freezeShot = null;
+      _count = _countdownSeconds;
+    });
     _tick = Timer.periodic(const Duration(seconds: 1), (t) {
       if (_count! > 1) {
         setState(() => _count = _count! - 1);
@@ -175,14 +286,18 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     setState(() {
       _shots.add(bytes);
       _flash = true;
+      _freezeShot = bytes;
     });
     _flashTimer?.cancel();
-    _flashTimer = Timer(const Duration(milliseconds: 180), () {
+    _flashTimer = Timer(_flashFade, () {
       _flashTimer = null;
       if (mounted) setState(() => _flash = false);
     });
     if (_shots.length < PhotoboothPage.shotCount) {
-      _countdown();
+      _freezeTimer = Timer(PhotoboothPage.freezeDuration, () {
+        _freezeTimer = null;
+        if (!_disposed) _countdown();
+      });
     } else {
       setState(() => _running = false);
       _compose(List.of(_shots), mirror: !cam.capturesMirrored);
@@ -191,51 +306,305 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   Future<void> _compose(List<Uint8List> shots, {required bool mirror}) async {
     final takenAt = ref.read(photoboothNowProvider)();
+    final gen = ++_composeGen;
+    // 결과의 눈은 처음엔 미리보기 설정을 따른다.
+    _snowOnStrip = _snowPreview;
+    final style = _style;
     setState(() {
       _composing = true;
       _notice = null;
     });
     try {
-      final png = await ref.read(stripComposerProvider)(shots, _frame, takenAt,
+      final png = await ref.read(stripComposerProvider)(shots, style, takenAt,
           mirror: mirror);
-      if (_disposed) return;
+      if (_disposed || gen != _composeGen) return;
       _stopTimers();
       _releaseCamera();
       setState(() {
         _composing = false;
         _flash = false;
         _strip = png;
+        _basePng = png;
+        _baseStyle = style;
+        _sources = shots;
+        _sourcesMirror = mirror;
+        _stripStyle = style;
+        _stripCaptionText = _captionCtl.text;
+        _recomposing = false;
         _takenAt = takenAt;
         _stage = _Stage.result;
       });
     } catch (_) {
-      if (_disposed) return;
+      if (_disposed || gen != _composeGen) return;
       setState(() {
         _composing = false;
+        _freezeShot = null;
         _shots.clear();
         _notice = '네컷을 만들지 못했어요. 다시 찍어 주세요.';
       });
     }
   }
 
+  /// 결과 화면에서 꾸미기를 바꾸면 같은 원본으로 다시 합성한다. 연달아 바꾸면 마지막 것만 남긴다.
+  /// 화면 바탕(스티커 없음)은 바탕 꾸미기가 바뀐 경우에만, 저장본은 스티커가 있을 때만 따로 만든다.
+  Future<void> _recompose() async {
+    final takenAt = _takenAt;
+    if (takenAt == null || _sources.isEmpty) return;
+    final gen = ++_composeGen;
+    final style = _style;
+    final baseStyle = style.withoutStickers();
+    final captionText = _captionCtl.text;
+    if (style == _stripStyle && baseStyle == _baseStyle) {
+      // 화면·저장본과 같은 꾸미기로 돌아왔다. 세대만 올려 늦게 올 앞선 합성을 버린다.
+      setState(() {
+        _recomposing = false;
+        _stickersPending = false;
+        _stripCaptionText = captionText;
+      });
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final composer = ref.read(stripComposerProvider);
+    setState(() {
+      _recomposing = true;
+      _stickersPending = false;
+    });
+    try {
+      var base = _basePng!;
+      if (baseStyle != _baseStyle) {
+        base = await composer(_sources, baseStyle, takenAt,
+            mirror: _sourcesMirror);
+        if (_disposed || gen != _composeGen) return;
+      }
+      final png = style.stickers.isEmpty
+          ? base
+          : await composer(_sources, style, takenAt, mirror: _sourcesMirror);
+      if (_disposed || gen != _composeGen) return;
+      setState(() {
+        _strip = png;
+        _basePng = base;
+        _baseStyle = baseStyle;
+        _stripStyle = style;
+        _stripCaptionText = captionText;
+        _recomposing = false;
+      });
+    } catch (_) {
+      if (_disposed || gen != _composeGen) return;
+      final shown = _stripStyle;
+      final message = style.frame != shown.frame
+          ? '프레임을 바꾸지 못했어요. 다시 골라 주세요.'
+          : style.filter != shown.filter
+              ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
+              : style.snowSeed != shown.snowSeed
+                  ? '눈을 바꾸지 못했어요. 다시 눌러 주세요.'
+                  : !listEquals(style.stickers, shown.stickers)
+                      ? '스티커를 바꾸지 못했어요. 다시 해 주세요.'
+                      : '문구를 바꾸지 못했어요. 다시 입력해 주세요.';
+      _captionDebounce?.cancel();
+      _captionDebounce = null;
+      _stickerDebounce?.cancel();
+      _stickerDebounce = null;
+      setState(() {
+        _recomposing = false;
+        _frame = shown.frame;
+        _filter = shown.filter;
+        _snowOnStrip = shown.snowSeed != null;
+        _stickers = shown.stickers;
+        _stickersPending = false;
+        if (!_stickers.any((s) => s.id == _selectedSticker)) {
+          _selectedSticker = null;
+        }
+        // 화면의 스트립과 입력칸이 어긋난 채 저장되지 않게 되돌린다.
+        _captionCtl.text = _stripCaptionText;
+      });
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  // ── 스티커
+
+  static const _stickerStartWidth = {
+    StickerKind.rudolphNose: 0.14,
+    StickerKind.santaHat: 0.42,
+    StickerKind.antlers: 0.5,
+    StickerKind.ribbon: 0.24,
+    StickerKind.star: 0.2,
+  };
+
+  /// 스티커를 바꾼 뒤 손을 떼면 잠깐 기다렸다가 저장본에 넣는다.
+  void _scheduleStickerCompose() {
+    _stickerDebounce?.cancel();
+    _stickerDebounce = Timer(const Duration(milliseconds: 500), () {
+      _stickerDebounce = null;
+      if (!_disposed) _recompose();
+    });
+  }
+
+  void _setStickers(List<PlacedSticker> next,
+      {int? select, bool settle = true}) {
+    setState(() {
+      _stickers = List.unmodifiable(next);
+      _selectedSticker = select;
+      _stickersPending = true;
+    });
+    if (settle) {
+      _scheduleStickerCompose();
+    } else {
+      _stickerDebounce?.cancel();
+      _stickerDebounce = null;
+    }
+  }
+
+  void _onStickerChanged(PlacedSticker s) {
+    _setStickers([for (final x in _stickers) x.id == s.id ? s : x],
+        select: s.id, settle: false);
+  }
+
+  void _deleteSticker(int id) {
+    _setStickers([
+      for (final x in _stickers)
+        if (x.id != id) x
+    ]);
+  }
+
+  /// 스티커 하나를 고르면 얼굴을 찾아 각 얼굴에 맞춰 놓는다. 얼굴 인식을 못 쓰거나
+  /// 얼굴이 없으면 고른 칸 가운데에 놓는다. 인식은 처음 쓸 때만 모델을 불러온다.
+  Future<void> _addSticker(StickerKind kind) async {
+    if (_findingFaces) return;
+    final finder = ref.read(faceFinderProvider);
+    if (_autoFace && finder != null) {
+      final sources = _sources;
+      final messenger = ScaffoldMessenger.of(context);
+      setState(() => _findingFaces = true);
+      final faces = await _findFaces(finder, sources);
+      // 기다리는 동안 다시 찍었으면 버린다.
+      if (_disposed || !identical(sources, _sources)) return;
+      setState(() => _findingFaces = false);
+      final found = [
+        for (var cell = 0; cell < (faces?.length ?? 0); cell++)
+          for (final f in faces![cell])
+            placeOnFace(kind, cell, f, id: _nextStickerId++),
+      ];
+      if (found.isNotEmpty) {
+        _setStickers([..._stickers, ...found], select: found.last.id);
+        messenger.showSnackBar(SnackBar(
+            content: Text('얼굴 ${found.length}곳에 붙였어요. 끌어서 옮길 수 있어요.')));
+        return;
+      }
+      messenger.showSnackBar(
+          const SnackBar(content: Text('얼굴을 찾지 못해 가운데에 놓았어요. 끌어서 옮겨 주세요.')));
+    }
+    final s = PlacedSticker(
+      id: _nextStickerId++,
+      kind: kind,
+      cell: _zoomCell ?? _stickerCell,
+      center: const Offset(0.5, 0.5),
+      width: _stickerStartWidth[kind]!,
+    );
+    _setStickers([..._stickers, s], select: s.id);
+  }
+
+  /// 원본마다 얼굴을 찾아 칸 정규 좌표로 바꾼다. 하나도 못 찾으면(모두 실패) null.
+  Future<List<List<Rect>>?> _findFaces(
+      FaceFinder finder, List<Uint8List> sources) async {
+    if (identical(_facesFor, sources)) return _faces;
+    final result = <List<Rect>>[];
+    var failures = 0;
+    for (final bytes in sources) {
+      try {
+        final d = await finder.find(bytes).timeout(const Duration(seconds: 25));
+        result.add([
+          for (final f in d.faces)
+            if (faceToCell(f, d.imageSize, mirror: _sourcesMirror)
+                case final r?)
+              r,
+        ]);
+      } catch (_) {
+        failures++;
+        result.add(const []);
+      }
+    }
+    final faces = failures == sources.length ? null : result;
+    // 한 장이라도 실패(모델 받기 실패·시간 초과 등)했으면 다음에 다시 찾도록 기억하지 않는다.
+    if (failures == 0 && identical(sources, _sources)) {
+      _faces = faces;
+      _facesFor = sources;
+    }
+    return faces;
+  }
+
+  /// 결과 화면에서 문구를 고치면 입력이 멈춘 뒤 한 번 다시 합성한다.
+  void _onResultCaptionChanged(String _) {
+    _captionDebounce?.cancel();
+    // 다시 합성할 때까지 저장을 잠근다(입력칸과 다른 문구가 저장되지 않게).
+    setState(() {
+      _captionDebounce = Timer(const Duration(milliseconds: 600), () {
+        _captionDebounce = null;
+        if (!_disposed) _recompose();
+      });
+    });
+  }
+
+  void _onResultCaptionSubmitted(String _) {
+    _captionDebounce?.cancel();
+    _captionDebounce = null;
+    _recompose();
+  }
+
+  void _changeResultFrame(XmasFrame f) {
+    if (f == _frame) return;
+    setState(() => _frame = f);
+    _recompose();
+  }
+
+  void _toggleStripSnow() {
+    setState(() => _snowOnStrip = !_snowOnStrip);
+    _recompose();
+  }
+
+  void _changeResultFilter(PhotoFilter f) {
+    if (f == _filter) return;
+    setState(() => _filter = f);
+    _recompose();
+  }
+
   Future<void> _pickPhotos() async {
+    // 바이트를 통째로 받지 않고 스트림으로 받아 한 장씩 상한까지만 읽는다.
     final result = await FilePicker.platform.pickFiles(
       type: FileType.image,
       allowMultiple: true,
-      withData: true,
-      // 웹은 이게 없으면 읽기가 끝난 순서로 돌려줘 칸 순서가 고른 순서와 달라진다.
-      readSequential: true,
+      withData: false,
+      withReadStream: true,
     );
     if (_disposed || result == null) return;
-    final bytes = [
-      for (final f in result.files)
-        if (f.bytes != null) f.bytes!,
-    ];
-    if (bytes.length != PhotoboothPage.shotCount) {
-      setState(() => _notice = '사진을 4장 골라 주세요. 지금 ${bytes.length}장을 골랐어요.');
+    if (result.files.length != PhotoboothPage.shotCount) {
+      _clearPickedCopies();
+      setState(
+          () => _notice = '사진을 4장 골라 주세요. 지금 ${result.files.length}장을 골랐어요.');
       return;
     }
+    final bytes = <Uint8List>[];
+    try {
+      for (final f in result.files) {
+        bytes.add(await readPickedPhoto(f));
+      }
+    } on PhotoRejected catch (e) {
+      if (!_disposed) setState(() => _notice = e.message);
+      return;
+    } catch (_) {
+      if (!_disposed) setState(() => _notice = '사진을 읽지 못했어요. 다시 골라 주세요.');
+      return;
+    } finally {
+      _clearPickedCopies();
+    }
+    if (_disposed) return;
     await _compose(bytes, mirror: false);
+  }
+
+  /// Android file_picker는 고른 사진을 앱 캐시에 복사해 둔다. 읽은 뒤 지운다.
+  void _clearPickedCopies() {
+    if (kIsWeb) return;
+    FilePicker.platform.clearTemporaryFiles().catchError((_) => null);
   }
 
   Future<void> _save() async {
@@ -244,11 +613,18 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final ok = await saveStripPng(png, _fileName(_takenAt ?? DateTime.now()));
-      if (ok) {
-        // 웹은 브라우저 내려받기로 넘길 뿐이라 저장됐는지 알 수 없다.
-        messenger.showSnackBar(
-            const SnackBar(content: Text(kIsWeb ? '내려받기를 시작했어요' : '저장했어요')));
+      // 웹은 공유 시트를 사용자 제스처 안에서 열어야 해서 이 호출 앞에 await를 두지 않는다.
+      final outcome = await ref.read(stripSaverProvider)(
+          png, _fileName(_takenAt ?? DateTime.now()));
+      final message = switch (outcome) {
+        SaveOutcome.saved => '저장했어요',
+        SaveOutcome.shared => '공유했어요',
+        // 브라우저 내려받기로 넘길 뿐이라 저장됐는지 알 수 없다.
+        SaveOutcome.downloaded => '내려받기를 시작했어요',
+        null => null,
+      };
+      if (message != null) {
+        messenger.showSnackBar(SnackBar(content: Text(message)));
       }
     } catch (_) {
       messenger
@@ -283,12 +659,16 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       appBar: AppBar(title: const Text('크리스마스 네컷')),
       body: SafeArea(
         child: LayoutBuilder(builder: (context, c) {
-          final stripHeight = math.min(360.0, c.maxHeight * 0.5);
+          // 설명·타이머·문구·촬영 시작이 스크롤 없이 보이도록 남는 높이만 미리보기에 준다.
+          // 태블릿은 프레임 견본도 크게 보여 준다.
+          final wide = isWideBooth(MediaQuery.sizeOf(context));
+          final stripHeight =
+              (c.maxHeight - 390).clamp(150.0, wide ? 600.0 : 360.0);
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
+                constraints: BoxConstraints(maxWidth: wide ? 680 : 520),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -299,7 +679,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.4)),
                     const SizedBox(height: 6),
-                    Text('셔터를 한 번 누르면 3초마다 한 장씩, 네 장을 이어서 찍어요.',
+                    Text(
+                        '셔터를 한 번 누르면 $_countdownSeconds초마다 한 장씩, 네 장을 이어서 찍어요.',
                         style: TextStyle(
                             color: scheme.onSurfaceVariant,
                             fontSize: 14,
@@ -318,6 +699,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                                 selected: f == _frame,
                                 date: now,
                                 fontFamily: fontFamily,
+                                caption: _caption,
                                 onTap: () => setState(() => _frame = f),
                               ),
                             ),
@@ -325,7 +707,11 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
+                    _timerPicker(scheme),
+                    const SizedBox(height: 16),
+                    _captionField(onChanged: (_) => setState(() {})),
+                    const SizedBox(height: 16),
                     FilledButton.icon(
                       onPressed: _startCapture,
                       icon: const Icon(Icons.photo_camera_front_rounded),
@@ -348,6 +734,53 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
+  Widget _timerPicker(ColorScheme scheme) {
+    return Row(
+      children: [
+        Text('타이머',
+            style: TextStyle(
+                color: scheme.onSurface,
+                fontSize: 15,
+                fontWeight: FontWeight.w700)),
+        const SizedBox(width: 16),
+        Expanded(
+          child: SegmentedButton<int>(
+            segments: [
+              for (final t in PhotoboothPage.timerChoices)
+                ButtonSegment(value: t, label: Text('$t초')),
+            ],
+            selected: {_countdownSeconds},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) =>
+                setState(() => _countdownSeconds = v.single),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 하단 문구 입력칸. 글자는 16px 이상(iOS Safari가 작은 입력칸을 확대한다).
+  Widget _captionField({
+    required ValueChanged<String> onChanged,
+    ValueChanged<String>? onSubmitted,
+  }) {
+    return TextField(
+      key: const Key('photobooth-caption'),
+      controller: _captionCtl,
+      maxLength: captionMaxChars,
+      textInputAction: TextInputAction.done,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: const TextStyle(fontSize: 16),
+      decoration: const InputDecoration(
+        labelText: '아래 문구',
+        hintText: defaultCaption,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        isDense: true,
+      ),
+    );
+  }
+
   Widget _captureView(BuildContext context) {
     final f = _frame;
     return Scaffold(
@@ -365,10 +798,103 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       ),
       body: SafeArea(
         child: LayoutBuilder(builder: (context, c) {
+          final filters = FilterPicker(
+            selected: _filter,
+            ink: f.ink,
+            subInk: f.subInk,
+            onChanged: (v) => setState(() => _filter = v),
+            trailing: SnowToggle(
+              key: const Key('photobooth-snow-toggle'),
+              on: _snowPreview,
+              label: '눈',
+              semanticLabel: '미리보기에 눈 내리기',
+              ink: f.ink,
+              subInk: f.subInk,
+              onChanged: (v) => setState(() => _snowPreview = v),
+            ),
+          );
+          final wide = isWideBooth(MediaQuery.sizeOf(context));
+          if (wide && c.maxHeight > c.maxWidth) {
+            // 세로 태블릿: 옆에 두면 미리보기가 작아져서, 화면 폭 미리보기 아래에
+            // 진행 썸네일·필터(왼쪽)와 셔터(오른쪽)를 좌우로 놓는다.
+            final previewWidth = math.max(
+                160.0, math.min(c.maxWidth - 48, (c.maxHeight - 260) * 4 / 3));
+            final filtersStart = FilterPicker(
+              selected: _filter,
+              ink: f.ink,
+              subInk: f.subInk,
+              alignment: WrapAlignment.start,
+              onChanged: (v) => setState(() => _filter = v),
+              trailing: filters.trailing,
+            );
+            return Column(
+              children: [
+                const SizedBox(height: 12),
+                _previewBox(f, previewWidth),
+                const SizedBox(height: 20),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        (c.maxWidth - previewWidth) / 2,
+                        0,
+                        (c.maxWidth - previewWidth) / 2,
+                        20),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _progress(f),
+                              const SizedBox(height: 16),
+                              filtersStart,
+                              const SizedBox(height: 8),
+                              Expanded(child: _status(f)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 32),
+                        if (_cam == _Cam.ready) _shutter(f),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+          if (wide) {
+            // 가로 태블릿: 왼쪽에 큰 4:3 미리보기, 오른쪽에 진행 썸네일·필터·안내·셔터.
+            final panel = c.maxWidth >= 1100 ? 340.0 : 290.0;
+            final previewWidth = math.max(160.0,
+                math.min(c.maxWidth - panel - 56, (c.maxHeight - 40) * 4 / 3));
+            return Row(
+              children: [
+                Expanded(
+                  child: Center(child: _previewBox(f, previewWidth)),
+                ),
+                SizedBox(
+                  width: panel,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 16, 24, 20),
+                    child: Column(
+                      children: [
+                        _progress(f),
+                        const SizedBox(height: 20),
+                        filters,
+                        const SizedBox(height: 12),
+                        Expanded(child: _status(f)),
+                        if (_cam == _Cam.ready) _shutter(f),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
           final previewWidth = math.max(
               120.0,
               math.min(math.min(c.maxWidth - 32, 560.0),
-                  (c.maxHeight - 230) * 4 / 3));
+                  (c.maxHeight - 290) * 4 / 3));
           return Center(
             child: SizedBox(
               width: previewWidth,
@@ -378,7 +904,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   _progress(f),
                   const SizedBox(height: 14),
                   _previewBox(f, previewWidth),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  filters,
+                  const SizedBox(height: 4),
                   Expanded(child: _status(f)),
                   if (_cam == _Cam.ready) _shutter(f),
                   const SizedBox(height: 16),
@@ -411,13 +939,13 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
               ),
             ),
             child: i < _shots.length
-                ? Transform.flip(
+                ? _filtered(Transform.flip(
                     flipX: mirrorThumb,
                     child: Image.memory(_shots[i],
                         // 작은 칸이라 원본 해상도로 디코드하지 않는다.
                         cacheWidth: 120,
                         fit: BoxFit.cover,
-                        gaplessPlayback: true))
+                        gaplessPlayback: true)))
                 : null,
           ),
         ],
@@ -436,7 +964,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     final cam = _camera;
     Widget inner;
     if (_cam == _Cam.ready && cam != null) {
-      inner = cam.buildPreview();
+      inner = cam.buildPreview(_filter);
     } else if (_cam == _Cam.loading) {
       inner = Center(child: CircularProgressIndicator(color: f.ink));
     } else {
@@ -457,6 +985,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             children: [
               ColoredBox(color: f.placeholder),
               inner,
+              if (_snowPreview && _cam == _Cam.ready) const SnowfallOverlay(),
               if (_count != null)
                 Center(
                   child: Text('$_count',
@@ -470,9 +999,26 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                         ],
                       )),
                 ),
+              if (_freezeShot != null)
+                _filtered(Transform.flip(
+                  key: const Key('photobooth-freeze'),
+                  // 미리보기는 거울이므로 거울이 아닌 원본은 뒤집어 같은 방향으로 보인다.
+                  flipX: !(cam?.capturesMirrored ?? true),
+                  child: Image.memory(_freezeShot!,
+                      fit: BoxFit.cover, gaplessPlayback: true),
+                )),
               if (_flash)
-                const ColoredBox(
-                    key: Key('photobooth-flash'), color: Colors.white),
+                IgnorePointer(
+                  child: TweenAnimationBuilder<double>(
+                    key: const Key('photobooth-flash'),
+                    tween: Tween(begin: 1, end: 0),
+                    duration: _flashFade,
+                    curve: Curves.easeOut,
+                    builder: (context, v, child) =>
+                        Opacity(opacity: v, child: child),
+                    child: const ColoredBox(color: Colors.white),
+                  ),
+                ),
               if (_composing)
                 ColoredBox(
                   color: f.background.withValues(alpha: 0.85),
@@ -492,7 +1038,35 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
+  /// 찍힌 사진(정지 화면·썸네일)에도 미리보기와 같은 필터를 입힌다.
+  Widget _filtered(Widget child) {
+    final cf = _filter.colorFilter;
+    return cf == null ? child : ColorFiltered(colorFilter: cf, child: child);
+  }
+
   Widget _unavailable(XmasFrame f) {
+    final (title, body) = switch (_camIssue) {
+      CameraIssue.permissionDenied => (
+          '카메라 권한이 꺼져 있어요',
+          '브라우저 주소창의 설정이나 휴대폰 설정에서 카메라를 허용한 뒤 "카메라 다시 켜기"를 눌러요.',
+        ),
+      CameraIssue.inUse => (
+          '다른 앱이 카메라를 쓰고 있어요',
+          '영상통화나 카메라 앱, 카메라를 켠 다른 탭을 닫고 "카메라 다시 켜기"를 눌러요.',
+        ),
+      CameraIssue.notFound => (
+          '카메라를 찾지 못했어요',
+          '이 기기에서 카메라를 찾을 수 없어요. 갖고 있는 사진 4장으로 만들 수 있어요.',
+        ),
+      CameraIssue.insecure => (
+          '이 주소에서는 카메라를 켤 수 없어요',
+          '브라우저는 https 주소에서만 카메라를 열어요. https://app.gossiplog.com 으로 다시 열어 주세요.',
+        ),
+      CameraIssue.unknown => (
+          '카메라를 쓸 수 없어요',
+          '설정에서 카메라를 허용하면 바로 찍을 수 있어요. 갖고 있는 사진 4장으로 만들어도 돼요.',
+        ),
+    };
     return Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -500,13 +1074,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         children: [
           Icon(Icons.no_photography_rounded, color: f.ink, size: 30),
           const SizedBox(height: 8),
-          Text('카메라를 쓸 수 없어요',
+          Text(title,
+              textAlign: TextAlign.center,
               style: TextStyle(
                   color: f.ink, fontSize: 16, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Flexible(
             child: Text(
-              '설정에서 카메라를 허용하면 바로 찍을 수 있어요. 갖고 있는 사진 4장으로 만들어도 돼요.',
+              body,
               textAlign: TextAlign.center,
               overflow: TextOverflow.fade,
               style: TextStyle(color: f.subInk, fontSize: 13, height: 1.35),
@@ -549,9 +1124,23 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         ),
       ]);
     } else if (_running) {
-      children.add(Text('${_shots.length + 1}번째 컷',
+      children.add(Text(
+          _freezeShot != null
+              ? '${_shots.length}번째 컷'
+              : '${_shots.length + 1}번째 컷',
           textAlign: TextAlign.center,
           style: textStyle.copyWith(fontWeight: FontWeight.w700)));
+      // 사진을 받는 짧은 순간(카운트다운도 정지 화면도 아닐 때)에는 멈추지 않는다.
+      if (_count != null || _freezeShot != null) {
+        children.add(Center(
+          child: TextButton.icon(
+            onPressed: _stopRun,
+            icon: const Icon(Icons.pause_rounded),
+            label: const Text('멈추기'),
+            style: TextButton.styleFrom(foregroundColor: f.ink),
+          ),
+        ));
+      }
     } else if (_cam == _Cam.ready && !_composing) {
       children.add(Text('둘이 화면 안에 들어오면 셔터를 눌러요.',
           textAlign: TextAlign.center, style: textStyle));
@@ -603,65 +1192,375 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   Widget _resultView(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final wide = isWideBooth(MediaQuery.sizeOf(context));
     return Scaffold(
       appBar: AppBar(title: const Text('크리스마스 네컷')),
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Center(
-                  child: AspectRatio(
-                    aspectRatio: 1 / 3,
-                    child: DecoratedBox(
-                      key: const Key('photobooth-result'),
-                      decoration: BoxDecoration(
-                        boxShadow: [
-                          BoxShadow(
-                              color: scheme.shadow.withValues(alpha: 0.18),
-                              blurRadius: 18,
-                              offset: const Offset(0, 6)),
-                        ],
-                      ),
-                      child: Image.memory(_strip!, fit: BoxFit.contain),
+        child: wide
+            ? _resultWide(scheme)
+            : _zoomCell != null
+                ? _zoomEditor(scheme, _zoomCell!)
+                : _resultPhone(scheme),
+      ),
+    );
+  }
+
+  /// 폰: 왼쪽에 세로 스트립, 오른쪽에 꾸미기 도구, 아래에 다시 찍기·저장.
+  Widget _resultPhone(ColorScheme scheme) {
+    return Column(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            child: LayoutBuilder(builder: (context, c) {
+              final stripWidth = math.min(c.maxHeight / 3, c.maxWidth * 0.52);
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                      width: stripWidth,
+                      child: Center(child: _stripView(scheme))),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: _tools(scheme, wide: false),
                     ),
                   ),
-                ),
-              ),
-            ),
+                ],
+              );
+            }),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: _resultActions(),
+        ),
+      ],
+    );
+  }
+
+  /// 태블릿·넓은 화면: 왼쪽에 큰 스트립(바로 스티커를 만진다), 오른쪽에 도구와 저장.
+  Widget _resultWide(ColorScheme scheme) {
+    return LayoutBuilder(builder: (context, c) {
+      final panel = c.maxWidth >= 1100 ? 400.0 : 340.0;
+      // 스트립과 도구를 한 덩어리로 가운데에 모은다(가로 태블릿에서 사이가 벌어지지 않게).
+      final stripWidth =
+          math.min((c.maxHeight - 32) / 3, c.maxWidth - panel - 64);
+      return Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _startCapture,
-                        icon: const Icon(Icons.replay_rounded),
-                        label: const Text('다시 찍기'),
-                        style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(50)),
-                      ),
+              padding: const EdgeInsets.fromLTRB(24, 16, 12, 16),
+              child: SizedBox(width: stripWidth, child: _stripView(scheme)),
+            ),
+            const SizedBox(width: 24),
+            SizedBox(
+              width: panel,
+              height: c.maxHeight,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(0, 16, 24, 16),
+                      child: _tools(scheme, wide: true),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _saving ? null : _save,
-                        icon: const Icon(Icons.download_rounded),
-                        label: const Text('저장'),
-                        style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(50)),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 0, 24, 20),
+                    child: _resultActions(),
+                  ),
+                ],
               ),
             ),
           ],
         ),
+      );
+    });
+  }
+
+  Widget _stripView(ColorScheme scheme) {
+    return AspectRatio(
+      aspectRatio: 1 / 3,
+      child: DecoratedBox(
+        key: const Key('photobooth-result'),
+        decoration: BoxDecoration(
+          boxShadow: [
+            BoxShadow(
+                color: scheme.shadow.withValues(alpha: 0.18),
+                blurRadius: 18,
+                offset: const Offset(0, 6)),
+          ],
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _stickerCanvas(scheme, StickerCanvas.fullStrip),
+            if (_recomposing)
+              IgnorePointer(
+                child: ColoredBox(
+                  key: const Key('photobooth-recomposing'),
+                  color: scheme.surface.withValues(alpha: 0.55),
+                  child: Center(
+                    child: CircularProgressIndicator(color: scheme.primary),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _stickerCanvas(ColorScheme scheme, Rect region) {
+    return StickerCanvas(
+      base: _basePng!,
+      region: region,
+      stickers: _stickers,
+      selectedId: _selectedSticker,
+      targetCell: _stickers.isEmpty && _zoomCell == null ? null : _stickerCell,
+      accent: scheme.primary,
+      onSelect: (id) => setState(() => _selectedSticker = id),
+      onCellTap: (cell) => setState(() => _stickerCell = cell),
+      onChanged: _onStickerChanged,
+      onChangeEnd: _scheduleStickerCompose,
+      onDelete: _deleteSticker,
+    );
+  }
+
+  Widget _sectionTitle(ColorScheme scheme, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(text,
+            style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: 13,
+                fontWeight: FontWeight.w700)),
+      );
+
+  Widget _tools(ColorScheme scheme, {required bool wide}) {
+    final swatches = [
+      for (final f in XmasFrame.values)
+        _FrameSwatch(
+          frame: f,
+          selected: f == _frame,
+          onTap: () => _changeResultFrame(f),
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(scheme, '프레임'),
+        if (wide)
+          Row(children: [
+            for (final w in swatches) ...[
+              if (w != swatches.first) const SizedBox(width: 8),
+              Expanded(child: w),
+            ],
+          ])
+        else
+          for (final w in swatches)
+            Padding(padding: const EdgeInsets.only(bottom: 6), child: w),
+        const SizedBox(height: 14),
+        _sectionTitle(scheme, '필터'),
+        FilterPicker(
+          selected: _filter,
+          ink: scheme.primary,
+          subInk: scheme.onSurfaceVariant,
+          onChanged: _changeResultFilter,
+          alignment: WrapAlignment.start,
+          trailing: SnowToggle(
+            key: const Key('photobooth-snow-strip'),
+            on: _snowOnStrip,
+            label: '눈',
+            semanticLabel: '사진에 눈 뿌리기',
+            ink: scheme.primary,
+            subInk: scheme.onSurfaceVariant,
+            onChanged: (_) => _toggleStripSnow(),
+          ),
+        ),
+        const SizedBox(height: 14),
+        _sectionTitle(scheme, '스티커'),
+        _stickerTools(scheme, zoomButton: !wide),
+        const SizedBox(height: 16),
+        _captionField(
+          onChanged: _onResultCaptionChanged,
+          onSubmitted: _onResultCaptionSubmitted,
+        ),
+      ],
+    );
+  }
+
+  Widget _stickerTools(ColorScheme scheme, {required bool zoomButton}) {
+    final canAuto = ref.read(faceFinderProvider) != null;
+    final hintStyle =
+        TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5, height: 1.35);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StickerPalette(
+          enabled: !_findingFaces,
+          accent: scheme.primary,
+          border: scheme.outlineVariant,
+          onPick: _addSticker,
+        ),
+        if (canAuto)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                SizedBox(
+                  height: 32,
+                  child: FittedBox(
+                    child: Switch(
+                      key: const Key('photobooth-sticker-auto'),
+                      value: _autoFace,
+                      onChanged: (v) => setState(() => _autoFace = v),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text('얼굴에 맞추기',
+                      style: TextStyle(
+                          color: scheme.onSurface,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+          ),
+        if (_findingFaces)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: scheme.primary)),
+              const SizedBox(width: 8),
+              Text('얼굴 찾는 중', style: hintStyle),
+            ]),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                _selectedSticker != null
+                    ? '끌어서 옮기고, 두 손가락이나 모서리 손잡이로 크기·각도를 바꿔요.'
+                    : _autoFace && canAuto
+                        ? '얼굴을 찾아 컷마다 붙여 줘요. 얼굴 인식은 이 기기 안에서만 해요.'
+                        : '고른 칸 가운데에 붙어요. 빈 곳을 눌러 칸을 골라요.',
+                style: hintStyle),
+          ),
+        if (zoomButton)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('photobooth-sticker-zoom'),
+              onPressed: () => setState(() {
+                _zoomCell = _selectedStickerCell ?? _stickerCell;
+              }),
+              icon: const Icon(Icons.zoom_in_rounded),
+              label: const Text('크게 보고 붙이기'),
+            ),
+          ),
+      ],
+    );
+  }
+
+  int? get _selectedStickerCell {
+    for (final s in _stickers) {
+      if (s.id == _selectedSticker) return s.cell;
+    }
+    return null;
+  }
+
+  /// 폰: 칸 하나를 화면 폭으로 키워 스티커를 붙이고 다듬는다.
+  Widget _zoomEditor(ColorScheme scheme, int cell) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(
+            children: [
+              for (var i = 0; i < StripLayout.cells.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    key: Key('photobooth-zoom-cell-$i'),
+                    label: Center(child: Text('${i + 1}컷')),
+                    selected: i == cell,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() {
+                      _zoomCell = i;
+                      _stickerCell = i;
+                      _selectedSticker = null;
+                    }),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: AspectRatio(
+            aspectRatio: StripLayout.cellAspect,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: _stickerCanvas(scheme, StripLayout.cells[cell]),
+            ),
+          ),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: _stickerTools(scheme, zoomButton: false),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: FilledButton(
+            onPressed: () => setState(() => _zoomCell = null),
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            child: const Text('다 붙였어요'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _resultActions() {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: _startCapture,
+            icon: const Icon(Icons.replay_rounded),
+            label: const Text('다시 찍기'),
+            style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50)),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: _saving ||
+                    _recomposing ||
+                    _captionDebounce != null ||
+                    _stickersPending
+                ? null
+                : _save,
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('저장'),
+            style:
+                FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -672,6 +1571,7 @@ class _FrameOption extends StatelessWidget {
     required this.selected,
     required this.date,
     required this.fontFamily,
+    required this.caption,
     required this.onTap,
   });
 
@@ -679,6 +1579,7 @@ class _FrameOption extends StatelessWidget {
   final bool selected;
   final DateTime date;
   final String? fontFamily;
+  final String caption;
   final VoidCallback onTap;
 
   @override
@@ -710,7 +1611,8 @@ class _FrameOption extends StatelessWidget {
                     aspectRatio: 1 / 3,
                     child: RepaintBoundary(
                       child: CustomPaint(
-                        painter: _StripPreviewPainter(frame, date, fontFamily),
+                        painter: _StripPreviewPainter(
+                            frame, date, fontFamily, caption),
                       ),
                     ),
                   ),
@@ -733,12 +1635,81 @@ class _FrameOption extends StatelessWidget {
   }
 }
 
+/// 결과 화면의 프레임 바꾸기 버튼. 프레임 색 조각과 이름.
+class _FrameSwatch extends StatelessWidget {
+  const _FrameSwatch({
+    required this.frame,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final XmasFrame frame;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${frame.label} 프레임',
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? scheme.primaryContainer : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 2 : 1),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: 44,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 14,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: frame.background,
+                    borderRadius: BorderRadius.circular(3),
+                    border: Border.all(color: frame.cellLine, width: 1.5),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(frame.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurface,
+                        fontSize: 13,
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w500,
+                      )),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _StripPreviewPainter extends CustomPainter {
-  _StripPreviewPainter(this.frame, this.date, this.fontFamily);
+  _StripPreviewPainter(this.frame, this.date, this.fontFamily, this.caption);
 
   final XmasFrame frame;
   final DateTime date;
   final String? fontFamily;
+  final String caption;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -746,11 +1717,15 @@ class _StripPreviewPainter extends CustomPainter {
     canvas.clipRRect(
         RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
     canvas.scale(size.width / StripLayout.width);
-    paintStrip(canvas, frame: frame, date: date, fontFamily: fontFamily);
+    paintStrip(canvas,
+        frame: frame, date: date, fontFamily: fontFamily, caption: caption);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_StripPreviewPainter old) =>
-      old.frame != frame || old.date != date || old.fontFamily != fontFamily;
+      old.frame != frame ||
+      old.date != date ||
+      old.fontFamily != fontFamily ||
+      old.caption != caption;
 }

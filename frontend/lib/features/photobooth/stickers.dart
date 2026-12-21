@@ -1,0 +1,400 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/painting.dart';
+
+import 'strip_composer.dart';
+
+// 얼굴 스티커. 모두 벡터로 직접 그린다(이미지 에셋 없음).
+// 색은 프레임과 같은 산타 레드·눈 흰색·호랑가시 초록·전구 금색에서 고른다.
+
+const _red = Color(0xFFC8232E);
+const _redDeep = Color(0xFF8F1820);
+const _redLight = Color(0xFFE8484F);
+const _snow = Color(0xFFF6F8FF);
+const _snowShade = Color(0xFFD3DDEB);
+const _gold = Color(0xFFF2C14E);
+const _goldDeep = Color(0xFFC98A1E);
+const _antler = Color(0xFF8A5A3B);
+const _antlerLight = Color(0xFFB98352);
+
+enum StickerKind {
+  rudolphNose('루돌프 코', 1.0),
+  santaHat('산타 모자', 0.95),
+  antlers('사슴뿔', 0.62),
+  ribbon('리본', 0.66),
+  star('별', 1.0);
+
+  const StickerKind(this.label, this.aspect);
+
+  final String label;
+
+  /// 높이 / 너비.
+  final double aspect;
+}
+
+/// 칸 위에 놓인 스티커. 위치·크기는 칸 기준이라 프레임·필터를 바꿔 다시 합성해도 그대로다.
+@immutable
+class PlacedSticker {
+  const PlacedSticker({
+    required this.id,
+    required this.kind,
+    required this.cell,
+    required this.center,
+    this.width = 0.3,
+    this.rotation = 0,
+  });
+
+  static const double minWidth = 0.06;
+  static const double maxWidth = 1.2;
+
+  final int id;
+  final StickerKind kind;
+
+  /// 몇 번째 칸(0..3).
+  final int cell;
+
+  /// 칸 안의 가운데 위치. x는 칸 폭, y는 칸 높이 대비(0..1).
+  final Offset center;
+
+  /// 너비(칸 폭 대비).
+  final double width;
+
+  /// 라디안.
+  final double rotation;
+
+  PlacedSticker _with({Offset? center, double? width, double? rotation}) =>
+      PlacedSticker(
+        id: id,
+        kind: kind,
+        cell: cell,
+        center: center ?? this.center,
+        width: width ?? this.width,
+        rotation: rotation ?? this.rotation,
+      );
+
+  /// 칸 정규 좌표만큼 옮긴다. 가운데는 칸 밖으로 나가지 않는다.
+  PlacedSticker moveBy(Offset delta) => _with(
+      center: Offset((center.dx + delta.dx).clamp(0.0, 1.0),
+          (center.dy + delta.dy).clamp(0.0, 1.0)));
+
+  PlacedSticker scaleBy(double factor) =>
+      _with(width: (width * factor).clamp(minWidth, maxWidth));
+
+  PlacedSticker rotateBy(double radians) => _with(rotation: rotation + radians);
+
+  PlacedSticker withTransform({double? width, double? rotation}) =>
+      _with(width: width?.clamp(minWidth, maxWidth), rotation: rotation);
+
+  /// [cellRect] 안에서의 가운데와 크기(회전 전).
+  Offset centerIn(Rect cellRect) => Offset(
+      cellRect.left + center.dx * cellRect.width,
+      cellRect.top + center.dy * cellRect.height);
+
+  Size sizeIn(Rect cellRect) {
+    final w = width * cellRect.width;
+    return Size(w, w * kind.aspect);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlacedSticker &&
+      other.id == id &&
+      other.kind == kind &&
+      other.cell == cell &&
+      other.center == center &&
+      other.width == width &&
+      other.rotation == rotation;
+
+  @override
+  int get hashCode => Object.hash(id, kind, cell, center, width, rotation);
+}
+
+/// [cellRect] 칸에 스티커를 그린다. 칸으로 자르는 건 호출하는 쪽이 한다.
+void paintPlacedSticker(Canvas canvas, PlacedSticker s, Rect cellRect) {
+  final c = s.centerIn(cellRect);
+  final size = s.sizeIn(cellRect);
+  canvas.save();
+  canvas.translate(c.dx, c.dy);
+  canvas.rotate(s.rotation);
+  paintSticker(
+      canvas,
+      s.kind,
+      Rect.fromCenter(
+          center: Offset.zero, width: size.width, height: size.height));
+  canvas.restore();
+}
+
+/// [box] 안에 스티커를 그린다. 그림은 폭 1 기준 좌표(높이는 [StickerKind.aspect])로 짠다.
+void paintSticker(Canvas canvas, StickerKind kind, Rect box) {
+  canvas.save();
+  canvas.translate(box.left, box.top);
+  canvas.scale(box.width);
+  switch (kind) {
+    case StickerKind.rudolphNose:
+      _nose(canvas);
+    case StickerKind.santaHat:
+      _hat(canvas);
+    case StickerKind.antlers:
+      _antlers(canvas);
+    case StickerKind.ribbon:
+      _ribbon(canvas);
+    case StickerKind.star:
+      _star(canvas);
+  }
+  canvas.restore();
+}
+
+void _nose(Canvas canvas) {
+  const c = Offset(0.5, 0.5);
+  canvas.drawCircle(
+      c.translate(0, 0.03), 0.47, Paint()..color = const Color(0x33000000));
+  canvas.drawCircle(
+    c,
+    0.46,
+    Paint()
+      ..shader = ui.Gradient.radial(
+          const Offset(0.4, 0.38),
+          0.6,
+          const [Color(0xFFFF5A5F), Color(0xFFD7263D), Color(0xFF8F0A1F)],
+          const [0, 0.55, 1]),
+  );
+  canvas.drawOval(
+      Rect.fromCenter(
+          center: const Offset(0.36, 0.32), width: 0.22, height: 0.14),
+      Paint()..color = const Color(0xCCFFFFFF));
+  canvas.drawCircle(const Offset(0.58, 0.26), 0.035,
+      Paint()..color = const Color(0x99FFFFFF));
+}
+
+void _hat(Canvas canvas) {
+  // 몸통: 챙 왼쪽에서 오른쪽 위 끝으로 휘어 올라갔다가 늘어진다.
+  final body = Path()
+    ..moveTo(0.10, 0.80)
+    ..cubicTo(0.14, 0.42, 0.34, 0.12, 0.62, 0.10)
+    ..cubicTo(0.76, 0.09, 0.86, 0.14, 0.90, 0.22)
+    ..cubicTo(0.82, 0.24, 0.76, 0.34, 0.80, 0.50)
+    ..cubicTo(0.84, 0.62, 0.90, 0.72, 0.92, 0.80)
+    ..close();
+  canvas.drawPath(
+    body,
+    Paint()
+      ..shader = ui.Gradient.linear(
+          const Offset(0.2, 0.2),
+          const Offset(0.9, 0.8),
+          const [_redLight, _red, _redDeep],
+          const [0, 0.5, 1]),
+  );
+  // 접힌 주름
+  canvas.drawPath(
+    Path()
+      ..moveTo(0.46, 0.20)
+      ..quadraticBezierTo(0.50, 0.50, 0.40, 0.76),
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.025
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0x55000000),
+  );
+  // 흰 부분은 흰 배경에서도 보이게 옅은 테두리를 두른다.
+  final rim = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.018
+    ..color = const Color(0xFFB9C6D8);
+  // 방울
+  canvas.drawCircle(const Offset(0.90, 0.25), 0.11, rim);
+  canvas.drawCircle(const Offset(0.90, 0.25), 0.11, Paint()..color = _snow);
+  canvas.drawCircle(
+      const Offset(0.93, 0.29), 0.06, Paint()..color = _snowShade);
+  // 털 챙
+  final brim = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(0.02, 0.70, 0.96, 0.24), const Radius.circular(0.12));
+  canvas.drawRRect(brim, rim);
+  canvas.drawRRect(
+    brim,
+    Paint()
+      ..shader = ui.Gradient.linear(const Offset(0, 0.70),
+          const Offset(0, 0.94), const [_snow, _snowShade]),
+  );
+  final fluff = Paint()..color = _snow;
+  for (var i = 0; i < 7; i++) {
+    canvas.drawCircle(Offset(0.10 + i * 0.13, 0.74), 0.05, fluff);
+  }
+}
+
+void _antlers(Canvas canvas) {
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..strokeWidth = 0.06
+    ..shader = ui.Gradient.linear(const Offset(0, 0.6), const Offset(0, 0),
+        const [_antler, _antlerLight]);
+  for (final side in [-1.0, 1.0]) {
+    canvas.save();
+    if (side > 0) {
+      canvas.translate(1, 0);
+      canvas.scale(-1, 1);
+    }
+    final main = Path()
+      ..moveTo(0.40, 0.60)
+      ..cubicTo(0.34, 0.44, 0.24, 0.30, 0.18, 0.06);
+    canvas.drawPath(main, stroke);
+    canvas.drawPath(
+        Path()
+          ..moveTo(0.31, 0.39)
+          ..quadraticBezierTo(0.16, 0.36, 0.06, 0.24),
+        stroke);
+    canvas.drawPath(
+        Path()
+          ..moveTo(0.23, 0.22)
+          ..quadraticBezierTo(0.30, 0.14, 0.32, 0.04),
+        stroke);
+    canvas.restore();
+  }
+  // 가운데 호랑가시 잎과 열매
+  final leaf = Paint()..color = const Color(0xFF1F6B3A);
+  for (final dx in [-1.0, 1.0]) {
+    canvas.save();
+    canvas.translate(0.5, 0.56);
+    canvas.rotate(dx * 0.5);
+    canvas.drawOval(
+        Rect.fromCenter(
+            center: Offset(dx * 0.07, 0), width: 0.14, height: 0.06),
+        leaf);
+    canvas.restore();
+  }
+  canvas.drawCircle(
+      const Offset(0.47, 0.55), 0.03, Paint()..color = const Color(0xFFE3303A));
+  canvas.drawCircle(
+      const Offset(0.53, 0.55), 0.03, Paint()..color = const Color(0xFFE3303A));
+}
+
+void _ribbon(Canvas canvas) {
+  final fill = Paint()
+    ..shader = ui.Gradient.linear(const Offset(0, 0), const Offset(1, 0.66),
+        const [_redLight, _red, _redDeep], const [0, 0.5, 1]);
+  const knot = Offset(0.5, 0.30);
+  // 꼬리
+  for (final side in [-1.0, 1.0]) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(knot.dx + side * 0.04, knot.dy + 0.04)
+        ..lineTo(knot.dx + side * 0.20, 0.62)
+        ..lineTo(knot.dx + side * 0.12, 0.58)
+        ..lineTo(knot.dx + side * 0.07, 0.64)
+        ..lineTo(knot.dx - side * 0.02, knot.dy + 0.06)
+        ..close(),
+      Paint()..color = _redDeep,
+    );
+  }
+  // 고리 두 개
+  for (final side in [-1.0, 1.0]) {
+    final loop = Path()
+      ..moveTo(knot.dx, knot.dy)
+      ..cubicTo(knot.dx + side * 0.18, knot.dy - 0.34, knot.dx + side * 0.52,
+          knot.dy - 0.22, knot.dx + side * 0.44, knot.dy + 0.04)
+      ..cubicTo(knot.dx + side * 0.38, knot.dy + 0.22, knot.dx + side * 0.14,
+          knot.dy + 0.12, knot.dx, knot.dy)
+      ..close();
+    canvas.drawPath(loop, fill);
+    canvas.drawPath(
+      Path()
+        ..moveTo(knot.dx + side * 0.06, knot.dy)
+        ..quadraticBezierTo(knot.dx + side * 0.26, knot.dy - 0.06,
+            knot.dx + side * 0.36, knot.dy + 0.02),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.022
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0x55000000),
+    );
+  }
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromCenter(center: knot, width: 0.14, height: 0.15),
+          const Radius.circular(0.04)),
+      Paint()..color = _red);
+  canvas.drawOval(
+      Rect.fromCenter(
+          center: knot.translate(-0.02, -0.03), width: 0.06, height: 0.03),
+      Paint()..color = const Color(0x88FFFFFF));
+}
+
+void _star(Canvas canvas) {
+  const c = Offset(0.5, 0.52);
+  final path = Path();
+  for (var i = 0; i < 10; i++) {
+    final r = i.isEven ? 0.46 : 0.2;
+    final a = -math.pi / 2 + i * math.pi / 5;
+    final p = c + Offset(math.cos(a) * r, math.sin(a) * r);
+    i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
+  }
+  path.close();
+  canvas.drawPath(
+    path,
+    Paint()
+      ..shader = ui.Gradient.radial(const Offset(0.44, 0.4), 0.55,
+          const [Color(0xFFFFF1B8), _gold, _goldDeep], const [0, 0.5, 1]),
+  );
+  canvas.drawPath(
+    path,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.025
+      ..strokeJoin = StrokeJoin.round
+      ..color = const Color(0xCCFFFFFF),
+  );
+  // 반짝임
+  final spark = Paint()
+    ..color = _gold
+    ..strokeWidth = 0.02
+    ..strokeCap = StrokeCap.round;
+  for (final p in const [Offset(0.88, 0.14), Offset(0.12, 0.86)]) {
+    canvas.drawLine(p.translate(-0.05, 0), p.translate(0.05, 0), spark);
+    canvas.drawLine(p.translate(0, -0.05), p.translate(0, 0.05), spark);
+  }
+}
+
+/// 칸 정규 좌표의 얼굴([face])에 맞춰 스티커를 놓는다. 칸이 4:3이라 계산은 칸 폭 단위로 한다.
+PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
+    {required int id}) {
+  const yScale = 1 / StripLayout.cellAspect; // 칸 높이 / 칸 폭
+  final fx = face.left, fw = face.width;
+  final fy = face.top * yScale, fh = face.height * yScale;
+  late double w, cx, cy;
+  var rotation = 0.0;
+  switch (kind) {
+    case StickerKind.rudolphNose:
+      w = fw * 0.28;
+      cx = fx + fw / 2;
+      cy = fy + fh * 0.60;
+    case StickerKind.santaHat:
+      w = fw * 1.35;
+      cx = fx + fw * 0.55;
+      // 털 챙(그림 높이의 82% 지점)이 머리선에 걸치게. 얼굴 상자 위쪽은 눈썹 근처라 더 올린다.
+      cy = fy - fh * 0.2 - (0.82 - 0.5) * w * kind.aspect;
+    case StickerKind.antlers:
+      w = fw * 1.6;
+      cx = fx + fw / 2;
+      cy = fy - fh * 0.15 - 0.47 * w * kind.aspect;
+    case StickerKind.ribbon:
+      w = fw * 0.55;
+      cx = fx + fw * 0.85;
+      cy = fy - fh * 0.1;
+      rotation = 0.35;
+    case StickerKind.star:
+      w = fw * 0.5;
+      cx = fx + fw / 2;
+      cy = fy - fw * 0.35;
+  }
+  return PlacedSticker(
+    id: id,
+    kind: kind,
+    cell: cell,
+    center: Offset(cx.clamp(0.0, 1.0), (cy / yScale).clamp(0.0, 1.0)),
+    width: w.clamp(PlacedSticker.minWidth, PlacedSticker.maxWidth),
+    rotation: rotation,
+  );
+}
