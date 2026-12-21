@@ -1023,7 +1023,8 @@ void main() {
 
   group('스티커', () {
     final canvas = find.byKey(const Key('photobooth-sticker-canvas'));
-    Finder palette(StickerKind k) => find.byKey(Key('photobooth-sticker-${k.name}'));
+    Finder palette(StickerKind k) =>
+        find.byKey(Key('photobooth-sticker-${k.name}'));
     final deleteButton = find.byKey(const Key('photobooth-sticker-delete'));
     final handle = find.byKey(const Key('photobooth-sticker-handle'));
     const debounce = Duration(milliseconds: 700);
@@ -1080,7 +1081,8 @@ void main() {
       await tester.pump(debounce);
       await tester.pump();
       final placed = composed.last.style.stickers.single;
-      await tester.dragFrom(stickerCenter(tester, placed), const Offset(24, 10));
+      await tester.dragFrom(
+          stickerCenter(tester, placed), const Offset(24, 10));
       await tester.pump();
       expect(saveButton(tester).onPressed, isNull, reason: '옮긴 뒤 다시 합성 전');
       await tester.pump(debounce);
@@ -1273,7 +1275,8 @@ void main() {
         await tester.pump(debounce);
         await tester.pump();
         expect(finder.calls, 0);
-        expect(composed.last.style.stickers.single.center, const Offset(0.5, 0.5));
+        expect(
+            composed.last.style.stickers.single.center, const Offset(0.5, 0.5));
       });
 
       testWidgets('인식이 끝나기 전에 다시 찍으면 늦게 온 결과로 스티커를 붙이지 않는다', (tester) async {
@@ -1328,4 +1331,104 @@ void main() {
       expect(tester.getRect(find.text('저장')).bottom, lessThanOrEqualTo(664));
     });
   }
+
+  group('화면 크기별 배치', () {
+    const tablets = [
+      Size(1024, 1366), // iPad 세로
+      Size(1366, 1024), // iPad 가로
+      Size(800, 1280), // 갤럭시탭 세로
+      Size(1280, 800), // 갤럭시탭 가로
+    ];
+    const phones = [Size(390, 664), Size(390, 844)];
+
+    Future<void> walk(WidgetTester tester, Size size,
+        {required bool wide}) async {
+      await pump(tester, size: size);
+      expect(tester.takeException(), isNull, reason: '$size 프레임 고르기');
+      expect(tester.getRect(find.text('촬영 시작')).bottom,
+          lessThanOrEqualTo(size.height));
+      await startCapture(tester);
+      expect(tester.takeException(), isNull, reason: '$size 촬영');
+      final preview = tester.getRect(find.byKey(const Key('fake-preview')));
+      final shutterRect = tester.getRect(shutter);
+      expect(preview.width / preview.height, closeTo(4 / 3, 0.01),
+          reason: '미리보기는 저장 칸과 같은 4:3');
+      expect(shutterRect.bottom, lessThanOrEqualTo(size.height));
+      expect(preview.right, lessThanOrEqualTo(size.width));
+      if (wide) {
+        expect(shutterRect.left, greaterThanOrEqualTo(preview.right),
+            reason: '$size: 셔터·설정은 미리보기 오른쪽');
+        expect(preview.width, greaterThan(size.width * 0.45));
+        expect(
+            tester
+                .getRect(find.byKey(const Key('photobooth-filter-mono')))
+                .left,
+            greaterThanOrEqualTo(preview.right));
+      } else {
+        expect(shutterRect.top, greaterThanOrEqualTo(preview.bottom));
+      }
+
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await oneShot(tester);
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '$size 결과');
+      final strip = tester.getRect(resultStrip);
+      final save = tester.getRect(find.text('저장'));
+      expect(strip.top, greaterThanOrEqualTo(0));
+      expect(strip.bottom, lessThanOrEqualTo(size.height));
+      expect(strip.height / strip.width, closeTo(3, 0.05));
+      expect(save.bottom, lessThanOrEqualTo(size.height));
+      final frameSwatch = tester.getRect(find.text('산타 레드'));
+      expect(frameSwatch.left, greaterThanOrEqualTo(strip.right),
+          reason: '$size: 편집 도구는 스트립 오른쪽');
+      if (wide) {
+        expect(save.left, greaterThanOrEqualTo(strip.right));
+        expect(strip.height, greaterThan(size.height * 0.75));
+        expect(find.byKey(const Key('photobooth-sticker-zoom')), findsNothing,
+            reason: '큰 화면은 스트립에서 바로 붙인다');
+      } else {
+        expect(save.top, greaterThanOrEqualTo(strip.bottom));
+      }
+    }
+
+    for (final size in tablets) {
+      testWidgets(
+          '태블릿 ${size.width.toInt()}x${size.height.toInt()}: 좌우 배치, 넘침 없음',
+          (tester) => walk(tester, size, wide: true));
+    }
+    for (final size in phones) {
+      testWidgets(
+          '폰 ${size.width.toInt()}x${size.height.toInt()}: 위아래 배치, 넘침 없음',
+          (tester) => walk(tester, size, wide: false));
+    }
+
+    testWidgets('태블릿에서는 큰 스트립 위에서 바로 스티커를 옮긴다', (tester) async {
+      await pump(tester, size: const Size(1366, 1024));
+      await shootAll(tester);
+      await tester.tap(find.byKey(const Key('photobooth-sticker-star')));
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump();
+      final placed = composed.last.style.stickers.single;
+      final r =
+          tester.getRect(find.byKey(const Key('photobooth-sticker-canvas')));
+      final k = r.width / 1200;
+      final c = r.topLeft + placed.centerIn(StripLayout.cells[0]) * k;
+      await tester.dragFrom(c, const Offset(-60, 40));
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump();
+      final moved = composed.last.style.stickers.single;
+      expect(moved.center.dx, lessThan(placed.center.dx));
+      expect(moved.center.dy, greaterThan(placed.center.dy));
+    });
+
+    test('넓은 화면 기준: 짧은 변 600 이상이거나 폭 900 이상', () {
+      expect(isWideBooth(const Size(390, 844)), isFalse);
+      expect(isWideBooth(const Size(844, 390)), isFalse);
+      expect(isWideBooth(const Size(600, 960)), isTrue);
+      expect(isWideBooth(const Size(932, 430)), isTrue);
+    });
+  });
 }

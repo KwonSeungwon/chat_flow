@@ -650,12 +650,15 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       body: SafeArea(
         child: LayoutBuilder(builder: (context, c) {
           // 설명·타이머·문구·촬영 시작이 스크롤 없이 보이도록 남는 높이만 미리보기에 준다.
-          final stripHeight = (c.maxHeight - 390).clamp(150.0, 360.0);
+          // 태블릿은 프레임 견본도 크게 보여 준다.
+          final wide = isWideBooth(MediaQuery.sizeOf(context));
+          final stripHeight =
+              (c.maxHeight - 390).clamp(150.0, wide ? 600.0 : 360.0);
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
+                constraints: BoxConstraints(maxWidth: wide ? 680 : 520),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -785,6 +788,50 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       ),
       body: SafeArea(
         child: LayoutBuilder(builder: (context, c) {
+          final filters = FilterPicker(
+            selected: _filter,
+            ink: f.ink,
+            subInk: f.subInk,
+            onChanged: (v) => setState(() => _filter = v),
+            trailing: SnowToggle(
+              key: const Key('photobooth-snow-toggle'),
+              on: _snowPreview,
+              label: '눈',
+              semanticLabel: '미리보기에 눈 내리기',
+              ink: f.ink,
+              subInk: f.subInk,
+              onChanged: (v) => setState(() => _snowPreview = v),
+            ),
+          );
+          if (isWideBooth(MediaQuery.sizeOf(context))) {
+            // 태블릿: 왼쪽에 큰 4:3 미리보기, 오른쪽에 진행 썸네일·필터·안내·셔터.
+            final panel = c.maxWidth >= 1100 ? 340.0 : 290.0;
+            final previewWidth = math.max(160.0,
+                math.min(c.maxWidth - panel - 56, (c.maxHeight - 40) * 4 / 3));
+            return Row(
+              children: [
+                Expanded(
+                  child: Center(child: _previewBox(f, previewWidth)),
+                ),
+                SizedBox(
+                  width: panel,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 16, 24, 20),
+                    child: Column(
+                      children: [
+                        _progress(f),
+                        const SizedBox(height: 20),
+                        filters,
+                        const SizedBox(height: 12),
+                        Expanded(child: _status(f)),
+                        if (_cam == _Cam.ready) _shutter(f),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
           final previewWidth = math.max(
               120.0,
               math.min(math.min(c.maxWidth - 32, 560.0),
@@ -799,21 +846,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   const SizedBox(height: 14),
                   _previewBox(f, previewWidth),
                   const SizedBox(height: 8),
-                  FilterPicker(
-                    selected: _filter,
-                    ink: f.ink,
-                    subInk: f.subInk,
-                    onChanged: (v) => setState(() => _filter = v),
-                    trailing: SnowToggle(
-                      key: const Key('photobooth-snow-toggle'),
-                      on: _snowPreview,
-                      label: '눈',
-                      semanticLabel: '미리보기에 눈 내리기',
-                      ink: f.ink,
-                      subInk: f.subInk,
-                      onChanged: (v) => setState(() => _snowPreview = v),
-                    ),
-                  ),
+                  filters,
                   const SizedBox(height: 4),
                   Expanded(child: _status(f)),
                   if (_cam == _Cam.ready) _shutter(f),

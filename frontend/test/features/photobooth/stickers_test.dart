@@ -133,7 +133,8 @@ void main() {
     test('산타 모자·사슴뿔·별은 머리 위, 얼굴보다 넓거나 비슷하게', () {
       for (final k in [StickerKind.santaHat, StickerKind.antlers]) {
         final s = placeOnFace(k, 0, face, id: 1);
-        expect(s.center.dy, lessThan(face.top + face.height * 0.2), reason: k.name);
+        expect(s.center.dy, lessThan(face.top + face.height * 0.2),
+            reason: k.name);
         expect(s.width, greaterThan(face.width), reason: k.name);
       }
       final star = placeOnFace(StickerKind.star, 0, face, id: 1);
