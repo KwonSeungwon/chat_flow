@@ -1,7 +1,7 @@
 name: gossiplog
 description: Gossiplog - Real-time Chat Application
 publish_to: 'none'
-version: 3.0.9+11
+version: 3.0.10+12
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -47,6 +47,7 @@ dependencies:
   flame: ^1.38.2
   flame_svg: ^2.0.0
   flutter_svg: ^2.3.0
+  camera: ^0.12.0
 
 dev_dependencies:
   flutter_test:

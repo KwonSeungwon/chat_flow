@@ -4,7 +4,7 @@ import '../../../core/theme/app_theme.dart';
 import 'bubbles/chat_bubble.dart' show bubbleRadius;
 import 'create_room_dialog.dart';
 
-/// 방을 고르지 않았을 때 보이는 로비. 세 진입점을 채팅방 말풍선 모양 타일로 쌓는다.
+/// 방을 고르지 않았을 때 보이는 로비. 네 진입점을 채팅방 말풍선 모양 타일로 쌓는다.
 /// 폰에서는 채팅방처럼 아래(엄지 쪽)에 붙이고, 넓은 화면에서는 가운데에 둔다.
 class LobbyPlaceholder extends StatelessWidget {
   const LobbyPlaceholder({super.key});
@@ -12,6 +12,8 @@ class LobbyPlaceholder extends StatelessWidget {
   // 아이콘 색은 로그인 화면 마을 그림(파란 지붕, 빨간 지붕, 잔디)에서 가져왔다.
   static const _dungeonColor = Color(0xFFE85C50);
   static const _ledgerColor = Color(0xFF4E9A6C);
+  // 크리스마스 네컷 프레임의 전구에서 가져온 금빛.
+  static const _photoboothColor = Color(0xFFD9962B);
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +89,14 @@ class LobbyPlaceholder extends StatelessWidget {
                     title: '공동 장부',
                     subtitle: '누가 무엇을 냈는지 둘이 같이 봐요',
                     onTap: () => context.push('/ledger'),
+                  ),
+                  const SizedBox(height: 8),
+                  _EntryTile(
+                    icon: Icons.photo_camera_front_rounded,
+                    iconColor: _photoboothColor,
+                    title: '크리스마스 네컷',
+                    subtitle: '폰 하나로 둘이 네 장 찍고 크리스마스 프레임으로 저장해요',
+                    onTap: () => context.push('/photobooth'),
                   ),
                 ],
               ),

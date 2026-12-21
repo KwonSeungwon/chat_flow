@@ -11,6 +11,7 @@ import '../../features/chat/screens/scheduled_messages_screen.dart';
 import '../../features/ledger/item_entries_page.dart';
 import '../../features/ledger/ledger_page.dart';
 import '../../features/ledger/ledger_settings_page.dart';
+import '../../features/photobooth/photobooth_page.dart';
 import '../../features/world/admin/question_review_page.dart';
 import '../../features/world/collection_page.dart';
 import '../../features/world/dungeon_page.dart';
@@ -189,6 +190,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 itemId: int.tryParse(state.pathParameters['id'] ?? '') ?? -1),
           ),
         ],
+      ),
+      GoRoute(
+        path: '/photobooth',
+        builder: (context, state) => const PhotoboothPage(),
       ),
       GoRoute(
         path: '/scheduled',

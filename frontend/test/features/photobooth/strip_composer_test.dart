@@ -1,0 +1,188 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gossiplog/features/photobooth/strip_composer.dart';
+
+/// 단색 사각형(선택적으로 다른 색 띠)을 그린 원본 사진을 만든다.
+Future<ui.Image> _shot(int w, int h, Color fill,
+    {Rect? band, Color bandColor = const Color(0xFF00FF00)}) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawRect(
+      Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..color = fill);
+  if (band != null) canvas.drawRect(band, Paint()..color = bandColor);
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(w, h);
+  picture.dispose();
+  return image;
+}
+
+class _Decoded {
+  final int width;
+  final int height;
+  final ByteData rgba;
+  _Decoded(this.width, this.height, this.rgba);
+
+  Color at(double x, double y) {
+    final i = (y.round() * width + x.round()) * 4;
+    return Color.fromARGB(rgba.getUint8(i + 3), rgba.getUint8(i),
+        rgba.getUint8(i + 1), rgba.getUint8(i + 2));
+  }
+}
+
+Future<_Decoded> _decode(Uint8List png) async {
+  // PNG 시그니처
+  expect(png.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+  final codec = await ui.instantiateImageCodec(png);
+  final frame = await codec.getNextFrame();
+  final image = frame.image;
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  final d = _Decoded(image.width, image.height, data!);
+  image.dispose();
+  return d;
+}
+
+bool _close(Color a, Color b) =>
+    ((a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()) < 0.08;
+
+const _red = Color(0xFFFF0000);
+const _blue = Color(0xFF0000FF);
+const _green = Color(0xFF00FF00);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final date = DateTime(2026, 12, 25);
+
+  test('네 장이면 1200x3600 PNG를 만든다', () async {
+    final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+    final png = await composeStrip(shots, XmasFrame.snowNight, date);
+    final d = await _decode(png);
+    expect(d.width, 1200);
+    expect(d.height, 3600);
+  });
+
+  test('네 장이 아니면 ArgumentError', () async {
+    final three = [for (var i = 0; i < 3; i++) await _shot(40, 30, _red)];
+    expect(() => composeStrip(three, XmasFrame.santaRed, date),
+        throwsArgumentError);
+    final five = [for (var i = 0; i < 5; i++) await _shot(40, 30, _red)];
+    expect(() => composeStrip(five, XmasFrame.santaRed, date),
+        throwsArgumentError);
+  });
+
+  test('칸은 네 개, 모두 같은 크기·같은 비율이고 스트립 안에 겹치지 않게 놓인다', () {
+    final cells = StripLayout.cells;
+    expect(cells, hasLength(4));
+    for (var i = 0; i < 4; i++) {
+      expect(cells[i].width / cells[i].height,
+          closeTo(StripLayout.cellAspect, 1e-9));
+      expect(cells[i].left, greaterThanOrEqualTo(0));
+      expect(cells[i].right, lessThanOrEqualTo(1200));
+      if (i > 0) expect(cells[i].top, greaterThan(cells[i - 1].bottom));
+    }
+    expect(cells.last.bottom, lessThan(3600 - 200)); // 아래에 문구 자리
+  });
+
+  group('coverSrcRect: 찌그러뜨리지 않고 가운데를 잘라 채운다', () {
+    test('16:9 가로 원본', () {
+      final r = coverSrcRect(const Size(1600, 900), const Size(4, 3));
+      expect(r.width / r.height, closeTo(4 / 3, 1e-9));
+      expect(r.height, 900);
+      expect(r.left, 200);
+      expect(r.top, 0);
+    });
+    test('3:4 세로 원본', () {
+      final r = coverSrcRect(const Size(900, 1200), const Size(4, 3));
+      expect(r.width / r.height, closeTo(4 / 3, 1e-9));
+      expect(r.width, 900);
+      expect(r.top, closeTo((1200 - 675) / 2, 1e-9));
+    });
+  });
+
+  test('가로 원본: 양 끝 띠는 잘려 나가고 칸은 가운데로 꽉 찬다', () async {
+    // 1600x900 원본, 왼쪽 150px만 초록. 4:3 칸이면 왼쪽 200px이 잘리므로 초록이 안 보여야 한다.
+    final shot =
+        await _shot(1600, 900, _red, band: const Rect.fromLTWH(0, 0, 150, 900));
+    final png =
+        await composeStrip([shot, shot, shot, shot], XmasFrame.snowWhite, date);
+    final d = await _decode(png);
+    for (final c in StripLayout.cells) {
+      expect(_close(d.at(c.left + 4, c.center.dy), _red), isTrue,
+          reason: '칸 왼쪽 끝이 빨강이어야 한다');
+      expect(_close(d.at(c.center.dx, c.top + 4), _red), isTrue);
+      expect(_close(d.at(c.right - 4, c.center.dy), _red), isTrue);
+      expect(_close(d.at(c.center.dx, c.bottom - 4), _red), isTrue);
+    }
+  });
+
+  test('세로 원본: 위 띠는 잘려 나간다', () async {
+    final shot =
+        await _shot(900, 1600, _red, band: const Rect.fromLTWH(0, 0, 900, 300));
+    final png =
+        await composeStrip([shot, shot, shot, shot], XmasFrame.snowNight, date);
+    final d = await _decode(png);
+    final c = StripLayout.cells[1];
+    expect(_close(d.at(c.center.dx, c.top + 4), _red), isTrue);
+    expect(_close(d.at(c.center.dx, c.top + 4), _green), isFalse);
+  });
+
+  test('mirror: 칸 안에서 좌우를 뒤집는다(미리보기와 같은 방향)', () async {
+    // 왼쪽 절반 빨강, 오른쪽 절반 파랑인 4:3 원본.
+    final shot = await _shot(400, 300, _red,
+        band: const Rect.fromLTWH(200, 0, 200, 300), bandColor: _blue);
+    final shots = [shot, shot, shot, shot];
+    final plain =
+        await _decode(await composeStrip(shots, XmasFrame.santaRed, date));
+    final mirrored = await _decode(
+        await composeStrip(shots, XmasFrame.santaRed, date, mirror: true));
+    final c = StripLayout.cells[2];
+    final left = Offset(c.left + c.width * 0.25, c.center.dy);
+    expect(_close(plain.at(left.dx, left.dy), _red), isTrue);
+    expect(_close(mirrored.at(left.dx, left.dy), _blue), isTrue);
+  });
+
+  test('날짜 문구는 YYYY.MM.DD', () {
+    expect(stripDateLabel(DateTime(2026, 12, 5)), '2026.12.05');
+  });
+
+  // 눈으로 확인할 PNG. XMAS_PREVIEW_DIR가 있을 때만 쓴다.
+  final outDir = Platform.environment['XMAS_PREVIEW_DIR'];
+  test('프레임 3종 미리보기 PNG 저장',
+      skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null, () async {
+    final font =
+        await rootBundle.load('assets/google_fonts/NotoSansKR-Bold.ttf');
+    await (FontLoader('XmasPreviewFont')..addFont(Future.value(font))).load();
+    // 사람이 서 있는 듯한 원본 대신 색 그라데이션 칸 네 개(가로·세로 섞어서).
+    Future<ui.Image> grad(int w, int h, Color a, Color b) async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final rect = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+      canvas.drawRect(
+          rect,
+          Paint()
+            ..shader =
+                ui.Gradient.linear(rect.topLeft, rect.bottomRight, [a, b]));
+      canvas.drawCircle(
+          rect.center, h / 4, Paint()..color = const Color(0xCCFFFFFF));
+      final p = recorder.endRecording();
+      final img = await p.toImage(w, h);
+      p.dispose();
+      return img;
+    }
+
+    final shots = [
+      await grad(1280, 720, const Color(0xFFE6B8A2), const Color(0xFF7A9CC6)),
+      await grad(720, 1280, const Color(0xFFB7D3C0), const Color(0xFF5E7F9E)),
+      await grad(1200, 900, const Color(0xFFF2D7A0), const Color(0xFFB06A6A)),
+      await grad(900, 1200, const Color(0xFFCFC3E8), const Color(0xFF6C7FA8)),
+    ];
+    for (final f in XmasFrame.values) {
+      final png =
+          await composeStrip(shots, f, date, fontFamily: 'XmasPreviewFont');
+      File('$outDir/${f.name}.png').writeAsBytesSync(png);
+    }
+  });
+}
