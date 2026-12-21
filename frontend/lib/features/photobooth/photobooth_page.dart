@@ -48,6 +48,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   DateTime? _takenAt;
   bool _saving = false;
 
+  // 결과 화면에서 프레임을 바꿀 때 다시 합성할 원본(찍은 컷 또는 고른 사진).
+  List<Uint8List> _sources = const [];
+  bool _sourcesMirror = false;
+  XmasFrame _stripFrame = XmasFrame.snowNight;
+  // 합성 요청마다 올린다. 늦게 끝난 앞선 합성은 결과를 버린다.
+  int _composeGen = 0;
+  bool _recomposing = false;
+
   @override
   void initState() {
     super.initState();
@@ -101,7 +109,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   void _startCapture() {
     _stopTimers();
+    _composeGen++;
     setState(() {
+      _recomposing = false;
       _stage = _Stage.capture;
       _shots.clear();
       _strip = null;
@@ -195,6 +205,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   Future<void> _compose(List<Uint8List> shots, {required bool mirror}) async {
     final takenAt = ref.read(photoboothNowProvider)();
+    final gen = ++_composeGen;
     setState(() {
       _composing = true;
       _notice = null;
@@ -202,24 +213,62 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     try {
       final png = await ref.read(stripComposerProvider)(shots, _frame, takenAt,
           mirror: mirror);
-      if (_disposed) return;
+      if (_disposed || gen != _composeGen) return;
       _stopTimers();
       _releaseCamera();
       setState(() {
         _composing = false;
         _flash = false;
         _strip = png;
+        _sources = shots;
+        _sourcesMirror = mirror;
+        _stripFrame = _frame;
         _takenAt = takenAt;
         _stage = _Stage.result;
       });
     } catch (_) {
-      if (_disposed) return;
+      if (_disposed || gen != _composeGen) return;
       setState(() {
         _composing = false;
         _shots.clear();
         _notice = '네컷을 만들지 못했어요. 다시 찍어 주세요.';
       });
     }
+  }
+
+  /// 결과 화면에서 프레임을 바꾸면 같은 원본으로 다시 합성한다. 연달아 바꾸면 마지막 것만 남긴다.
+  Future<void> _recompose() async {
+    final takenAt = _takenAt;
+    if (takenAt == null || _sources.isEmpty) return;
+    final gen = ++_composeGen;
+    final frame = _frame;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _recomposing = true);
+    try {
+      final png = await ref.read(stripComposerProvider)(
+          _sources, frame, takenAt,
+          mirror: _sourcesMirror);
+      if (_disposed || gen != _composeGen) return;
+      setState(() {
+        _strip = png;
+        _stripFrame = frame;
+        _recomposing = false;
+      });
+    } catch (_) {
+      if (_disposed || gen != _composeGen) return;
+      setState(() {
+        _recomposing = false;
+        _frame = _stripFrame;
+      });
+      messenger.showSnackBar(
+          const SnackBar(content: Text('프레임을 바꾸지 못했어요. 다시 골라 주세요.')));
+    }
+  }
+
+  void _changeResultFrame(XmasFrame f) {
+    if (f == _frame) return;
+    setState(() => _frame = f);
+    _recompose();
   }
 
   Future<void> _pickPhotos() async {
@@ -651,9 +700,44 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                               offset: const Offset(0, 6)),
                         ],
                       ),
-                      child: Image.memory(_strip!, fit: BoxFit.contain),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.memory(_strip!,
+                              fit: BoxFit.contain, gaplessPlayback: true),
+                          if (_recomposing)
+                            ColoredBox(
+                              key: const Key('photobooth-recomposing'),
+                              color: scheme.surface.withValues(alpha: 0.55),
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                    color: scheme.primary),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Row(
+                  children: [
+                    for (final f in XmasFrame.values) ...[
+                      if (f != XmasFrame.values.first) const SizedBox(width: 8),
+                      Expanded(
+                        child: _FrameSwatch(
+                          frame: f,
+                          selected: f == _frame,
+                          onTap: () => _changeResultFrame(f),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -675,7 +759,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                     const SizedBox(width: 10),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: _saving ? null : _save,
+                        onPressed: _saving || _recomposing ? null : _save,
                         icon: const Icon(Icons.download_rounded),
                         label: const Text('저장'),
                         style: FilledButton.styleFrom(
@@ -754,6 +838,74 @@ class _FrameOption extends StatelessWidget {
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
                 )),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 결과 화면의 프레임 바꾸기 버튼. 프레임 색 조각과 이름.
+class _FrameSwatch extends StatelessWidget {
+  const _FrameSwatch({
+    required this.frame,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final XmasFrame frame;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${frame.label} 프레임',
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? scheme.primaryContainer : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 2 : 1),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: 44,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 14,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: frame.background,
+                    borderRadius: BorderRadius.circular(3),
+                    border: Border.all(color: frame.cellLine, width: 1.5),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(frame.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurface,
+                        fontSize: 13,
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w500,
+                      )),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

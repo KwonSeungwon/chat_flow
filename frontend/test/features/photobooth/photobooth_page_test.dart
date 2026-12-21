@@ -116,6 +116,8 @@ void main() {
   late List<_ComposeCall> composed;
   late _FakePicker picker;
   late FakeCamera Function() makeCamera;
+  // null이 아니면 합성을 바로 끝내지 않고 여기 쌓아 둔다(테스트가 원하는 순서로 끝낸다).
+  List<Completer<Uint8List>>? composeHolds;
 
   setUp(() {
     cameras = [];
@@ -123,6 +125,7 @@ void main() {
     picker = _FakePicker();
     FilePicker.platform = picker;
     makeCamera = FakeCamera.new;
+    composeHolds = null;
   });
 
   Future<void> pump(WidgetTester tester,
@@ -140,7 +143,14 @@ void main() {
         stripComposerProvider.overrideWithValue((shots, frame, date,
             {required bool mirror}) async {
           composed.add(_ComposeCall(List.of(shots), frame, date, mirror));
-          return Uint8List.fromList(_png);
+          final holds = composeHolds;
+          if (holds != null) {
+            final c = Completer<Uint8List>();
+            holds.add(c);
+            return c.future;
+          }
+          // 호출마다 다른 바이트로 어떤 합성 결과가 화면에 걸렸는지 구분한다.
+          return Uint8List.fromList([..._png, composed.length]);
         }),
         photoboothNowProvider
             .overrideWithValue(() => DateTime(2026, 12, 25, 20, 5, 9)),
@@ -160,6 +170,14 @@ void main() {
   }
 
   final shutter = find.byKey(const Key('photobooth-shutter'));
+  final resultStrip = find.byKey(const Key('photobooth-result'));
+
+  /// 결과 화면에 걸린 스트립 PNG 바이트.
+  Uint8List shownStrip(WidgetTester tester) {
+    final image = tester.widget<Image>(
+        find.descendant(of: resultStrip, matching: find.byType(Image)));
+    return (image.image as MemoryImage).bytes;
+  }
 
   /// 카운트다운 3초 + 플래시 한 컷.
   Future<void> oneShot(WidgetTester tester) async {
@@ -403,6 +421,80 @@ void main() {
     expect(picker.savedBytes, isNotNull);
     expect(picker.savedName, 'christmas-4cut-20261225-200509.png');
     expect(find.text('저장했어요'), findsOneWidget);
+  });
+
+  Future<void> shootAll(WidgetTester tester) async {
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+  }
+
+  testWidgets('결과 화면에서 프레임을 바꾸면 다시 찍지 않고 같은 사진으로 다시 합성한다', (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    expect(composed, hasLength(1));
+    expect(shownStrip(tester).last, 1);
+
+    await tester.tap(find.text('산타 레드'));
+    await tester.pump();
+    await tester.pump();
+    expect(composed, hasLength(2));
+    expect(composed.last.frame, XmasFrame.santaRed);
+    expect(composed.last.shots, composed.first.shots, reason: '같은 사진');
+    expect(composed.last.mirror, composed.first.mirror);
+    expect(composed.last.date, composed.first.date, reason: '날짜도 그대로');
+    expect(cameras, hasLength(1), reason: '카메라를 다시 켜지 않는다');
+    expect(shownStrip(tester).last, 2);
+    expect(find.text('저장'), findsOneWidget);
+  });
+
+  testWidgets('프레임을 빠르게 바꾸면 마지막 선택만 화면에 남고, 합성 중에는 표시와 저장 잠금', (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    final first = shownStrip(tester);
+    composeHolds = [];
+
+    await tester.tap(find.text('산타 레드'));
+    await tester.pump();
+    await tester.tap(find.text('스노우 화이트'));
+    await tester.pump();
+    expect(composeHolds, hasLength(2));
+    expect(find.byKey(const Key('photobooth-recomposing')), findsOneWidget);
+    final save = tester.widget<FilledButton>(find.ancestor(
+        of: find.text('저장'),
+        matching: find.byWidgetPredicate((w) => w is FilledButton)));
+    expect(save.onPressed, isNull, reason: '합성 중에는 이전 결과를 저장하지 않는다');
+
+    // 나중 선택이 먼저 끝나고, 앞 선택이 늦게 끝나도 나중 선택이 남는다.
+    final white = Uint8List.fromList([..._png, 77]);
+    final red = Uint8List.fromList([..._png, 66]);
+    composeHolds![1].complete(white);
+    await tester.pump();
+    composeHolds![0].complete(red);
+    await tester.pump();
+    expect(shownStrip(tester), white);
+    expect(shownStrip(tester), isNot(first));
+    expect(find.byKey(const Key('photobooth-recomposing')), findsNothing);
+    expect(composed.last.frame, XmasFrame.snowWhite);
+  });
+
+  testWidgets('다시 합성이 실패하면 이전 결과를 남기고 알린다', (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    final first = shownStrip(tester);
+    composeHolds = [];
+    await tester.tap(find.text('산타 레드'));
+    await tester.pump();
+    composeHolds!.single.completeError(StateError('decode'));
+    await tester.pump();
+    await tester.pump();
+    expect(shownStrip(tester), first);
+    expect(find.text('프레임을 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
+    expect(find.byKey(const Key('photobooth-recomposing')), findsNothing);
   });
 
   testWidgets('다시 찍기는 카메라를 새로 켜고 네 장을 처음부터 찍는다', (tester) async {
