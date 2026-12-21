@@ -2,9 +2,11 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'frame_decor.dart';
+import 'photo_filter.dart';
 
 /// 크리스마스 프레임 3종. 장식은 [paintStrip]이 캔버스에 직접 그린다.
 enum XmasFrame {
@@ -53,6 +55,41 @@ enum XmasFrame {
   final Color subInk;
   final Color cellLine;
   final Color placeholder;
+}
+
+/// 결과 화면에서 바꿀 수 있는 꾸미기 값. 바꾸면 같은 원본으로 다시 합성한다.
+@immutable
+class StripStyle {
+  const StripStyle({
+    this.frame = XmasFrame.snowNight,
+    this.caption = defaultCaption,
+    this.filter = PhotoFilter.original,
+  });
+
+  final XmasFrame frame;
+  final String caption;
+  final PhotoFilter filter;
+
+  StripStyle copyWith({
+    XmasFrame? frame,
+    String? caption,
+    PhotoFilter? filter,
+  }) =>
+      StripStyle(
+        frame: frame ?? this.frame,
+        caption: caption ?? this.caption,
+        filter: filter ?? this.filter,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is StripStyle &&
+      other.frame == frame &&
+      other.caption == caption &&
+      other.filter == filter;
+
+  @override
+  int get hashCode => Object.hash(frame, caption, filter);
 }
 
 /// 1200x3600 스트립 안의 칸 배치. 칸은 4:3 가로(둘이 나란히 서는 구도).
@@ -145,6 +182,7 @@ Future<Uint8List> composeStrip(
   bool mirror = false,
   String? fontFamily,
   String caption = defaultCaption,
+  PhotoFilter filter = PhotoFilter.original,
 }) async {
   if (shots.length != 4) {
     throw ArgumentError.value(shots.length, 'shots', '사진은 네 장이어야 합니다');
@@ -158,7 +196,8 @@ Future<Uint8List> composeStrip(
       shots: shots,
       mirror: mirror,
       fontFamily: fontFamily,
-      caption: caption);
+      caption: caption,
+      filter: filter);
   final picture = recorder.endRecording();
   final image = await picture.toImage(
       StripLayout.width.toInt(), StripLayout.height.toInt());
@@ -180,6 +219,7 @@ void paintStrip(
   bool mirror = false,
   String? fontFamily,
   String caption = defaultCaption,
+  PhotoFilter filter = PhotoFilter.original,
 }) {
   const full = Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height);
   canvas.drawRect(
@@ -208,7 +248,12 @@ void paintStrip(
         canvas.translate(-cell.center.dx, 0);
       }
       canvas.drawImageRect(
-          shot, src, cell, Paint()..filterQuality = FilterQuality.high);
+          shot,
+          src,
+          cell,
+          Paint()
+            ..filterQuality = FilterQuality.high
+            ..colorFilter = filter.colorFilter);
     }
     canvas.restore();
     canvas.drawRRect(

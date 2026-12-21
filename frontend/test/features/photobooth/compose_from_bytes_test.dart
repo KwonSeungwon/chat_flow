@@ -30,28 +30,28 @@ void main() {
       ..setUint32(16, 30000)
       ..setUint32(20, 30000);
     await expectLater(
-        composeStripFromBytes([ok, ok, ok, bomb], XmasFrame.snowNight, date,
-            mirror: false, caption: 'Merry Christmas'),
+        composeStripFromBytes([ok, ok, ok, bomb], const StripStyle(), date,
+            mirror: false),
         throwsA(isA<PhotoRejected>()));
   });
 
   test('이미지가 아닌 바이트는 거절한다', () async {
     final ok = await _encodedPng(4, 3);
     await expectLater(
-        composeStripFromBytes(
-            [ok, ok, ok, Uint8List.fromList('<html>'.codeUnits)],
-            XmasFrame.snowNight,
-            date,
-            mirror: false,
-            caption: 'Merry Christmas'),
+        composeStripFromBytes([
+          ok,
+          ok,
+          ok,
+          Uint8List.fromList('<html>'.codeUnits)
+        ], const StripStyle(), date, mirror: false),
         throwsA(isA<PhotoRejected>()));
   });
 
   test('세로로 긴 사진도 긴 변을 줄여 디코드해 합성한다', () async {
     final tall = await _encodedPng(40, decodeMaxSide * 2);
     final png = await composeStripFromBytes(
-        [tall, tall, tall, tall], XmasFrame.snowNight, date,
-        mirror: false, caption: 'Merry Christmas');
+        [tall, tall, tall, tall], const StripStyle(), date,
+        mirror: false);
     final codec = await ui.instantiateImageCodec(png);
     final img = (await codec.getNextFrame()).image;
     expect([img.width, img.height], [1200, 3600]);

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'booth_camera.dart';
+import 'booth_controls.dart';
+import 'photo_filter.dart';
 import 'photo_input.dart';
 import 'strip_composer.dart';
 import 'strip_share.dart';
@@ -38,6 +40,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     with WidgetsBindingObserver {
   _Stage _stage = _Stage.frame;
   XmasFrame _frame = XmasFrame.snowNight;
+  PhotoFilter _filter = PhotoFilter.original;
 
   BoothCamera? _camera;
   _Cam _cam = _Cam.loading;
@@ -64,7 +67,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   // 결과 화면에서 프레임을 바꿀 때 다시 합성할 원본(찍은 컷 또는 고른 사진).
   List<Uint8List> _sources = const [];
   bool _sourcesMirror = false;
-  XmasFrame _stripFrame = XmasFrame.snowNight;
+  // 화면의 스트립에 들어간 꾸미기 값. 다시 합성이 실패하면 선택을 이 값으로 되돌린다.
+  StripStyle _stripStyle = const StripStyle();
   // 화면의 스트립에 들어간 문구 입력값. 다시 합성이 실패하면 입력칸을 이 값으로 되돌린다.
   String _stripCaptionText = '';
   // 합성 요청마다 올린다. 늦게 끝난 앞선 합성은 결과를 버린다.
@@ -75,6 +79,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   final _captionCtl = TextEditingController();
   Timer? _captionDebounce;
   String get _caption => normalizeCaption(_captionCtl.text);
+
+  StripStyle get _style =>
+      StripStyle(frame: _frame, caption: _caption, filter: _filter);
 
   @override
   void initState() {
@@ -253,13 +260,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Future<void> _compose(List<Uint8List> shots, {required bool mirror}) async {
     final takenAt = ref.read(photoboothNowProvider)();
     final gen = ++_composeGen;
+    final style = _style;
     setState(() {
       _composing = true;
       _notice = null;
     });
     try {
-      final png = await ref.read(stripComposerProvider)(shots, _frame, takenAt,
-          mirror: mirror, caption: _caption);
+      final png = await ref.read(stripComposerProvider)(shots, style, takenAt,
+          mirror: mirror);
       if (_disposed || gen != _composeGen) return;
       _stopTimers();
       _releaseCamera();
@@ -269,7 +277,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _strip = png;
         _sources = shots;
         _sourcesMirror = mirror;
-        _stripFrame = _frame;
+        _stripStyle = style;
         _stripCaptionText = _captionCtl.text;
         _recomposing = false;
         _takenAt = takenAt;
@@ -291,36 +299,39 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     final takenAt = _takenAt;
     if (takenAt == null || _sources.isEmpty) return;
     final gen = ++_composeGen;
-    final frame = _frame;
+    final style = _style;
     final captionText = _captionCtl.text;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _recomposing = true);
     try {
       final png = await ref.read(stripComposerProvider)(
-          _sources, frame, takenAt,
-          mirror: _sourcesMirror, caption: _caption);
+          _sources, style, takenAt,
+          mirror: _sourcesMirror);
       if (_disposed || gen != _composeGen) return;
       setState(() {
         _strip = png;
-        _stripFrame = frame;
+        _stripStyle = style;
         _stripCaptionText = captionText;
         _recomposing = false;
       });
     } catch (_) {
       if (_disposed || gen != _composeGen) return;
-      final frameChanged = frame != _stripFrame;
+      final shown = _stripStyle;
+      final message = style.frame != shown.frame
+          ? '프레임을 바꾸지 못했어요. 다시 골라 주세요.'
+          : style.filter != shown.filter
+              ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
+              : '문구를 바꾸지 못했어요. 다시 입력해 주세요.';
       _captionDebounce?.cancel();
       _captionDebounce = null;
       setState(() {
         _recomposing = false;
-        _frame = _stripFrame;
+        _frame = shown.frame;
+        _filter = shown.filter;
         // 화면의 스트립과 입력칸이 어긋난 채 저장되지 않게 되돌린다.
         _captionCtl.text = _stripCaptionText;
       });
-      messenger.showSnackBar(SnackBar(
-          content: Text(frameChanged
-              ? '프레임을 바꾸지 못했어요. 다시 골라 주세요.'
-              : '문구를 바꾸지 못했어요. 다시 입력해 주세요.')));
+      messenger.showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -345,6 +356,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   void _changeResultFrame(XmasFrame f) {
     if (f == _frame) return;
     setState(() => _frame = f);
+    _recompose();
+  }
+
+  void _changeResultFilter(PhotoFilter f) {
+    if (f == _filter) return;
+    setState(() => _filter = f);
     _recompose();
   }
 
@@ -578,7 +595,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           final previewWidth = math.max(
               120.0,
               math.min(math.min(c.maxWidth - 32, 560.0),
-                  (c.maxHeight - 230) * 4 / 3));
+                  (c.maxHeight - 290) * 4 / 3));
           return Center(
             child: SizedBox(
               width: previewWidth,
@@ -588,7 +605,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   _progress(f),
                   const SizedBox(height: 14),
                   _previewBox(f, previewWidth),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  FilterPicker(
+                    selected: _filter,
+                    ink: f.ink,
+                    subInk: f.subInk,
+                    onChanged: (v) => setState(() => _filter = v),
+                  ),
+                  const SizedBox(height: 4),
                   Expanded(child: _status(f)),
                   if (_cam == _Cam.ready) _shutter(f),
                   const SizedBox(height: 16),
@@ -621,13 +645,13 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
               ),
             ),
             child: i < _shots.length
-                ? Transform.flip(
+                ? _filtered(Transform.flip(
                     flipX: mirrorThumb,
                     child: Image.memory(_shots[i],
                         // 작은 칸이라 원본 해상도로 디코드하지 않는다.
                         cacheWidth: 120,
                         fit: BoxFit.cover,
-                        gaplessPlayback: true))
+                        gaplessPlayback: true)))
                 : null,
           ),
         ],
@@ -646,7 +670,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     final cam = _camera;
     Widget inner;
     if (_cam == _Cam.ready && cam != null) {
-      inner = cam.buildPreview();
+      inner = cam.buildPreview(_filter);
     } else if (_cam == _Cam.loading) {
       inner = Center(child: CircularProgressIndicator(color: f.ink));
     } else {
@@ -681,13 +705,13 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                       )),
                 ),
               if (_freezeShot != null)
-                Transform.flip(
+                _filtered(Transform.flip(
                   key: const Key('photobooth-freeze'),
                   // 미리보기는 거울이므로 거울이 아닌 원본은 뒤집어 같은 방향으로 보인다.
                   flipX: !(cam?.capturesMirrored ?? true),
                   child: Image.memory(_freezeShot!,
                       fit: BoxFit.cover, gaplessPlayback: true),
-                ),
+                )),
               if (_flash)
                 IgnorePointer(
                   child: TweenAnimationBuilder<double>(
@@ -717,6 +741,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         ),
       ),
     );
+  }
+
+  /// 찍힌 사진(정지 화면·썸네일)에도 미리보기와 같은 필터를 입힌다.
+  Widget _filtered(Widget child) {
+    final cf = _filter.colorFilter;
+    return cf == null ? child : ColorFiltered(colorFilter: cf, child: child);
   }
 
   Widget _unavailable(XmasFrame f) {
@@ -927,6 +957,15 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                     ],
                   ],
                 ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: FilterPicker(
+                selected: _filter,
+                ink: scheme.primary,
+                subInk: scheme.onSurfaceVariant,
+                onChanged: _changeResultFilter,
               ),
             ),
             Padding(

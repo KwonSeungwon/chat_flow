@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
+import 'package:gossiplog/features/photobooth/photo_filter.dart';
 import 'package:gossiplog/features/photobooth/photobooth_page.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 import 'package:gossiplog/features/photobooth/strip_share.dart';
@@ -30,6 +31,7 @@ class FakeCamera implements BoothCamera {
   int disposeCount = 0;
   Completer<Uint8List>? hold;
   Completer<void>? initHold;
+  PhotoFilter? lastFilter;
 
   @override
   bool get capturesMirrored => mirrored;
@@ -42,8 +44,10 @@ class FakeCamera implements BoothCamera {
   }
 
   @override
-  Widget buildPreview() =>
-      const ColoredBox(key: Key('fake-preview'), color: Colors.teal);
+  Widget buildPreview(PhotoFilter filter) {
+    lastFilter = filter;
+    return const ColoredBox(key: Key('fake-preview'), color: Colors.teal);
+  }
 
   @override
   Future<Uint8List> takePicture() async {
@@ -62,11 +66,12 @@ class FakeCamera implements BoothCamera {
 
 class _ComposeCall {
   final List<Uint8List> shots;
-  final XmasFrame frame;
+  final StripStyle style;
   final DateTime date;
   final bool mirror;
-  final String caption;
-  _ComposeCall(this.shots, this.frame, this.date, this.mirror, this.caption);
+  _ComposeCall(this.shots, this.style, this.date, this.mirror);
+  XmasFrame get frame => style.frame;
+  String get caption => style.caption;
 }
 
 class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
@@ -165,10 +170,9 @@ void main() {
           cameras.add(c);
           return c;
         }),
-        stripComposerProvider.overrideWithValue((shots, frame, date,
-            {required bool mirror, required String caption}) async {
-          composed
-              .add(_ComposeCall(List.of(shots), frame, date, mirror, caption));
+        stripComposerProvider.overrideWithValue((shots, style, date,
+            {required bool mirror}) async {
+          composed.add(_ComposeCall(List.of(shots), style, date, mirror));
           final holds = composeHolds;
           if (holds != null) {
             final c = Completer<Uint8List>();
@@ -860,6 +864,85 @@ void main() {
     expect(cameras.last.initialized, isTrue);
     expect(shutter, findsOneWidget);
     expect(find.text('0 / 4'), findsOneWidget);
+  });
+
+  group('필터', () {
+    ColorFilter? filterAround(WidgetTester tester, Finder f) {
+      final cf = find.ancestor(of: f, matching: find.byType(ColorFiltered));
+      if (cf.evaluate().isEmpty) return null;
+      return tester.widget<ColorFiltered>(cf.first).colorFilter;
+    }
+
+    testWidgets('촬영 화면에서 고른 필터가 미리보기·정지 화면·합성에 같이 들어간다', (tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      expect(cameras.single.lastFilter, PhotoFilter.original);
+      for (final f in PhotoFilter.values) {
+        expect(find.byKey(Key('photobooth-filter-${f.name}')), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const Key('photobooth-filter-mono')));
+      await tester.pump();
+      expect(cameras.single.lastFilter, PhotoFilter.mono);
+
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump();
+      expect(filterAround(tester, find.byKey(const Key('photobooth-freeze'))),
+          PhotoFilter.mono.colorFilter);
+      await tester.pump(PhotoboothPage.freezeDuration);
+      for (var i = 0; i < 3; i++) {
+        await oneShot(tester);
+      }
+      await tester.pump();
+      expect(composed.single.style.filter, PhotoFilter.mono);
+    });
+
+    testWidgets('결과 화면에서 필터를 바꾸면 같은 사진으로 다시 합성한다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      expect(composed.single.style.filter, PhotoFilter.original);
+      await tester.tap(find.byKey(const Key('photobooth-filter-winter')));
+      await tester.pump();
+      await tester.pump();
+      expect(composed, hasLength(2));
+      expect(composed.last.style.filter, PhotoFilter.winter);
+      expect(composed.last.shots, composed.first.shots);
+      expect(composed.last.frame, composed.first.frame);
+      expect(shownStrip(tester).last, 2);
+    });
+
+    testWidgets('필터를 빠르게 바꾸면 마지막 것만 남고, 실패하면 이전 필터로 되돌린다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      composeHolds = [];
+      await tester.tap(find.byKey(const Key('photobooth-filter-candle')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('photobooth-filter-winter')));
+      await tester.pump();
+      final winter = Uint8List.fromList([..._png, 91]);
+      composeHolds![1].complete(winter);
+      await tester.pump();
+      composeHolds![0].complete(Uint8List.fromList([..._png, 90]));
+      await tester.pump();
+      expect(shownStrip(tester), winter);
+
+      await tester.tap(find.byKey(const Key('photobooth-filter-mono')));
+      await tester.pump();
+      composeHolds![2].completeError(StateError('decode'));
+      await tester.pump();
+      await tester.pump();
+      expect(shownStrip(tester), winter);
+      expect(find.text('필터를 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
+      composeHolds = null;
+      await tester.tap(find.byKey(const Key('photobooth-filter-mono')));
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.filter, PhotoFilter.mono,
+          reason: '선택이 겨울로 돌아가 있어 흑백을 다시 누르면 다시 합성한다');
+    });
   });
 
   for (final dark in [false, true]) {
