@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -54,8 +55,10 @@ class PluginBoothCamera implements BoothCamera {
     final size = controller.value.previewSize ?? const Size(1280, 720);
     return Builder(builder: (context) {
       // 폰을 눕히면 CameraPreview도 가로 비율이 되므로 상자도 같이 돌린다.
-      final portrait =
-          MediaQuery.orientationOf(context) == Orientation.portrait;
+      // CameraPreview가 쓰는 기기 방향과 같은 기준으로 정한다.
+      final o = controller.value.deviceOrientation;
+      final portrait = o == DeviceOrientation.portraitUp ||
+          o == DeviceOrientation.portraitDown;
       return ClipRect(
         child: FittedBox(
           fit: BoxFit.cover,

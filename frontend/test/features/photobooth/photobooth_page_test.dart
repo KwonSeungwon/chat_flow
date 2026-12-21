@@ -25,6 +25,7 @@ class FakeCamera implements BoothCamera {
   bool initialized = false;
   bool disposed = false;
   int calls = 0;
+  int disposeCount = 0;
   Completer<Uint8List>? hold;
   Completer<void>? initHold;
 
@@ -51,7 +52,10 @@ class FakeCamera implements BoothCamera {
   }
 
   @override
-  Future<void> dispose() async => disposed = true;
+  Future<void> dispose() async {
+    disposeCount++;
+    disposed = true;
+  }
 }
 
 class _ComposeCall {
@@ -299,6 +303,9 @@ void main() {
     expect(cameras.last.initialized, isTrue);
     expect(find.text('1 / ${PhotoboothPage.shotCount}'), findsOneWidget,
         reason: '찍어 둔 컷은 남는다');
+    await tester.tap(shutter);
+    await oneShot(tester);
+    expect(cameras.last.calls, 1, reason: '돌아온 뒤 셔터로 남은 컷을 이어 찍는다');
   });
 
   testWidgets('카메라를 켜는 도중에 떠나도 카메라를 정리한다', (tester) async {
@@ -308,7 +315,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     cameras.single.initHold!.complete();
     await tester.pump();
-    expect(cameras.single.disposed, isTrue);
+    // 화면을 떠날 때 한 번, 늦게 끝난 초기화 뒤에 한 번 더 정리한다.
+    expect(cameras.single.disposeCount, 2);
   });
 
   testWidgets('찍는 도중(takePicture 대기)에 떠나도 늦게 온 사진으로 상태를 건드리지 않는다',
