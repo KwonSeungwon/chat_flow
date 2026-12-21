@@ -223,6 +223,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       type: FileType.image,
       allowMultiple: true,
       withData: true,
+      // 웹은 이게 없으면 읽기가 끝난 순서로 돌려줘 칸 순서가 고른 순서와 달라진다.
+      readSequential: true,
     );
     if (_disposed || result == null) return;
     final bytes = [
