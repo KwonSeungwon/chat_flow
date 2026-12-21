@@ -181,13 +181,14 @@ void main() {
     return (image.image as MemoryImage).bytes;
   }
 
-  /// 카운트다운 3초 + 플래시 한 컷.
-  Future<void> oneShot(WidgetTester tester) async {
-    for (var i = 0; i < PhotoboothPage.countdownSeconds; i++) {
+  /// 카운트다운 + 플래시 + 방금 찍은 장면 정지까지 한 컷.
+  Future<void> oneShot(WidgetTester tester,
+      {int seconds = PhotoboothPage.countdownSeconds}) async {
+    for (var i = 0; i < seconds; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
     await tester.pump(); // takePicture 완료
-    await tester.pump(const Duration(milliseconds: 300)); // 플래시 끝
+    await tester.pump(PhotoboothPage.freezeDuration); // 정지 화면 끝, 다음 카운트다운 시작
   }
 
   testWidgets('프레임 3종이 보이고 고른 프레임으로 합성한다', (tester) async {
@@ -232,7 +233,7 @@ void main() {
     expect(cameras.single.calls, 1);
     // 찍는 순간 흰 플래시
     expect(find.byKey(const Key('photobooth-flash')), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(PhotoboothPage.freezeDuration);
     expect(find.byKey(const Key('photobooth-flash')), findsNothing);
     // 다음 컷 카운트다운이 셔터 없이 이어진다.
     expect(find.text('3'), findsOneWidget);
@@ -240,6 +241,126 @@ void main() {
       await oneShot(tester);
     }
     expect(cameras.single.calls, 4);
+  });
+
+  group('촬영 리듬', () {
+    final flash = find.byKey(const Key('photobooth-flash'));
+    final freeze = find.byKey(const Key('photobooth-freeze'));
+
+    testWidgets('타이머 기본 3초, 프레임 고르기에서 5초·10초로 바꿀 수 있다', (tester) async {
+      await pump(tester);
+      for (final t in ['3초', '5초', '10초']) {
+        expect(find.text(t), findsOneWidget);
+      }
+      await tester.tap(find.text('5초'));
+      await tester.pump();
+      await startCapture(tester);
+      await tester.tap(shutter);
+      await tester.pump();
+      expect(find.text('5'), findsOneWidget);
+      await oneShot(tester, seconds: 5);
+      expect(cameras.single.calls, 1);
+      expect(find.text('5'), findsOneWidget, reason: '다음 컷도 5초');
+    });
+
+    testWidgets('10초 타이머', (tester) async {
+      await pump(tester);
+      await tester.tap(find.text('10초'));
+      await tester.pump();
+      await startCapture(tester);
+      await tester.tap(shutter);
+      await tester.pump();
+      expect(find.text('10'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 9));
+      expect(cameras.single.calls, 0);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(cameras.single.calls, 1);
+    });
+
+    testWidgets('컷 사이에 방금 찍은 장면을 잠깐 멈춰 보여 주고 다음 카운트다운으로 간다', (tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump();
+      expect(freeze, findsOneWidget);
+      expect(find.text('3'), findsNothing, reason: '정지 화면 동안은 카운트다운을 쉰다');
+      await tester.pump(
+          PhotoboothPage.freezeDuration - const Duration(milliseconds: 100));
+      expect(freeze, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(freeze, findsNothing);
+      expect(find.text('3'), findsOneWidget);
+    });
+
+    testWidgets('플래시는 켜졌다가 서서히 사라진다', (tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump();
+      double opacity() => tester
+          .widget<Opacity>(
+              find.descendant(of: flash, matching: find.byType(Opacity)))
+          .opacity;
+      final start = opacity();
+      await tester.pump(const Duration(milliseconds: 120));
+      final mid = opacity();
+      expect(start, closeTo(1, 0.01));
+      expect(mid, inExclusiveRange(0, start));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(flash, findsNothing);
+    });
+
+    testWidgets('멈추기: 카운트다운을 멈추고 찍은 컷은 남긴 채 셔터로 이어 찍는다', (tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      await tester.tap(shutter);
+      await tester.pump();
+      await oneShot(tester); // 1컷 찍고 2번째 카운트다운 중
+      expect(find.text('3'), findsOneWidget);
+      await tester.tap(find.text('멈추기'));
+      await tester.pump();
+      expect(find.text('3'), findsNothing);
+      expect(find.text('멈추기'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(cameras.single.calls, 1, reason: '멈춘 뒤에는 찍지 않는다');
+      expect(find.text('1 / ${PhotoboothPage.shotCount}'), findsOneWidget);
+
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await oneShot(tester);
+      }
+      await tester.pump();
+      expect(cameras.single.calls, 4);
+      expect(composed.single.shots, hasLength(4));
+    });
+
+    testWidgets('멈추기는 정지 화면 중에도 된다', (tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await tester.pump();
+      expect(freeze, findsOneWidget);
+      await tester.tap(find.text('멈추기'));
+      await tester.pump();
+      expect(freeze, findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      expect(cameras.single.calls, 1);
+      expect(find.text('3'), findsNothing);
+    });
   });
 
   testWidgets('웹처럼 찍힌 사진이 이미 거울이면 저장본을 다시 뒤집지 않는다', (tester) async {
@@ -576,6 +697,8 @@ void main() {
           size: const Size(390, 664),
           theme: dark ? AppTheme.dark : AppTheme.light);
       expect(tester.takeException(), isNull);
+      expect(tester.getRect(find.text('촬영 시작')).bottom, lessThanOrEqualTo(664),
+          reason: '타이머·문구 칸이 늘어도 스크롤 없이 촬영 시작이 보인다');
       await startCapture(tester);
       expect(tester.takeException(), isNull);
       final preview = tester.getRect(find.byKey(const Key('fake-preview')));

@@ -12,14 +12,22 @@ import 'strip_saver.dart';
 
 enum _Stage { frame, capture, result }
 
+/// 플래시가 켜졌다가 사라지는 시간.
+const _flashFade = Duration(milliseconds: 280);
+
 enum _Cam { loading, ready, unavailable }
 
 /// 크리스마스 네컷: 프레임 고르기 → 네 장 연속 촬영 → 결과 저장.
 class PhotoboothPage extends ConsumerStatefulWidget {
   const PhotoboothPage({super.key});
 
+  /// 기본 타이머. 프레임 고르기에서 [timerChoices] 중 하나로 바꿀 수 있다.
   static const countdownSeconds = 3;
+  static const timerChoices = [3, 5, 10];
   static const shotCount = 4;
+
+  /// 컷 사이에 방금 찍은 장면을 멈춰 보여 주는 시간.
+  static const freezeDuration = Duration(milliseconds: 700);
 
   @override
   ConsumerState<PhotoboothPage> createState() => _PhotoboothPageState();
@@ -37,6 +45,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   bool _running = false;
   int? _count;
   bool _flash = false;
+  int _countdownSeconds = PhotoboothPage.countdownSeconds;
+  // 컷 사이에 멈춰 보여 줄 방금 찍은 사진.
+  Uint8List? _freezeShot;
+  Timer? _freezeTimer;
   bool _shotFailed = false;
   bool _composing = false;
   String? _notice;
@@ -81,6 +93,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _running = false;
         _count = null;
         _flash = false;
+        _freezeShot = null;
         _cam = _Cam.loading;
       });
     } else if (state == AppLifecycleState.resumed && _camera == null) {
@@ -104,6 +117,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _tick = null;
     _flashTimer?.cancel();
     _flashTimer = null;
+    _freezeTimer?.cancel();
+    _freezeTimer = null;
   }
 
   void _releaseCamera() {
@@ -124,6 +139,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       _strip = null;
       _running = false;
       _count = null;
+      _freezeShot = null;
       _shotFailed = false;
       _notice = null;
     });
@@ -164,8 +180,22 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _countdown();
   }
 
+  /// 멈추기. 찍은 컷은 남기고 카운트다운·정지 화면을 끝낸다. 셔터로 이어 찍는다.
+  void _stopRun() {
+    _stopTimers();
+    setState(() {
+      _running = false;
+      _count = null;
+      _flash = false;
+      _freezeShot = null;
+    });
+  }
+
   void _countdown() {
-    setState(() => _count = PhotoboothPage.countdownSeconds);
+    setState(() {
+      _freezeShot = null;
+      _count = _countdownSeconds;
+    });
     _tick = Timer.periodic(const Duration(seconds: 1), (t) {
       if (_count! > 1) {
         setState(() => _count = _count! - 1);
@@ -196,14 +226,18 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     setState(() {
       _shots.add(bytes);
       _flash = true;
+      _freezeShot = bytes;
     });
     _flashTimer?.cancel();
-    _flashTimer = Timer(const Duration(milliseconds: 180), () {
+    _flashTimer = Timer(_flashFade, () {
       _flashTimer = null;
       if (mounted) setState(() => _flash = false);
     });
     if (_shots.length < PhotoboothPage.shotCount) {
-      _countdown();
+      _freezeTimer = Timer(PhotoboothPage.freezeDuration, () {
+        _freezeTimer = null;
+        if (!_disposed) _countdown();
+      });
     } else {
       setState(() => _running = false);
       _compose(List.of(_shots), mirror: !cam.capturesMirrored);
@@ -358,7 +392,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       appBar: AppBar(title: const Text('크리스마스 네컷')),
       body: SafeArea(
         child: LayoutBuilder(builder: (context, c) {
-          final stripHeight = math.min(360.0, c.maxHeight * 0.5);
+          // 설명·타이머·문구·촬영 시작이 스크롤 없이 보이도록 남는 높이만 미리보기에 준다.
+          final stripHeight = (c.maxHeight - 390).clamp(150.0, 360.0);
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             child: Center(
@@ -374,7 +409,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.4)),
                     const SizedBox(height: 6),
-                    Text('셔터를 한 번 누르면 3초마다 한 장씩, 네 장을 이어서 찍어요.',
+                    Text(
+                        '셔터를 한 번 누르면 $_countdownSeconds초마다 한 장씩, 네 장을 이어서 찍어요.',
                         style: TextStyle(
                             color: scheme.onSurfaceVariant,
                             fontSize: 14,
@@ -402,6 +438,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                       ),
                     ),
                     const SizedBox(height: 20),
+                    _timerPicker(scheme),
+                    const SizedBox(height: 16),
                     _captionField(onChanged: (_) => setState(() {})),
                     const SizedBox(height: 16),
                     FilledButton.icon(
@@ -426,6 +464,31 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
+  Widget _timerPicker(ColorScheme scheme) {
+    return Row(
+      children: [
+        Text('타이머',
+            style: TextStyle(
+                color: scheme.onSurface,
+                fontSize: 15,
+                fontWeight: FontWeight.w700)),
+        const SizedBox(width: 16),
+        Expanded(
+          child: SegmentedButton<int>(
+            segments: [
+              for (final t in PhotoboothPage.timerChoices)
+                ButtonSegment(value: t, label: Text('$t초')),
+            ],
+            selected: {_countdownSeconds},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) =>
+                setState(() => _countdownSeconds = v.single),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// 하단 문구 입력칸. 글자는 16px 이상(iOS Safari가 작은 입력칸을 확대한다).
   Widget _captionField({
     required ValueChanged<String> onChanged,
@@ -442,7 +505,6 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       decoration: const InputDecoration(
         labelText: '아래 문구',
         hintText: defaultCaption,
-        helperText: '비워 두면 Merry Christmas로 들어가요.',
         floatingLabelBehavior: FloatingLabelBehavior.always,
         isDense: true,
       ),
@@ -571,9 +633,26 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                         ],
                       )),
                 ),
+              if (_freezeShot != null)
+                Transform.flip(
+                  key: const Key('photobooth-freeze'),
+                  // 미리보기는 거울이므로 거울이 아닌 원본은 뒤집어 같은 방향으로 보인다.
+                  flipX: !(cam?.capturesMirrored ?? true),
+                  child: Image.memory(_freezeShot!,
+                      fit: BoxFit.cover, gaplessPlayback: true),
+                ),
               if (_flash)
-                const ColoredBox(
-                    key: Key('photobooth-flash'), color: Colors.white),
+                IgnorePointer(
+                  child: TweenAnimationBuilder<double>(
+                    key: const Key('photobooth-flash'),
+                    tween: Tween(begin: 1, end: 0),
+                    duration: _flashFade,
+                    curve: Curves.easeOut,
+                    builder: (context, v, child) =>
+                        Opacity(opacity: v, child: child),
+                    child: const ColoredBox(color: Colors.white),
+                  ),
+                ),
               if (_composing)
                 ColoredBox(
                   color: f.background.withValues(alpha: 0.85),
@@ -673,9 +752,23 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         ),
       ]);
     } else if (_running) {
-      children.add(Text('${_shots.length + 1}번째 컷',
+      children.add(Text(
+          _freezeShot != null
+              ? '${_shots.length}번째 컷'
+              : '${_shots.length + 1}번째 컷',
           textAlign: TextAlign.center,
           style: textStyle.copyWith(fontWeight: FontWeight.w700)));
+      // 사진을 받는 짧은 순간(카운트다운도 정지 화면도 아닐 때)에는 멈추지 않는다.
+      if (_count != null || _freezeShot != null) {
+        children.add(Center(
+          child: TextButton.icon(
+            onPressed: _stopRun,
+            icon: const Icon(Icons.pause_rounded),
+            label: const Text('멈추기'),
+            style: TextButton.styleFrom(foregroundColor: f.ink),
+          ),
+        ));
+      }
     } else if (_cam == _Cam.ready && !_composing) {
       children.add(Text('둘이 화면 안에 들어오면 셔터를 눌러요.',
           textAlign: TextAlign.center, style: textStyle));
