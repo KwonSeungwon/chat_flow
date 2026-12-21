@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'booth_camera.dart';
 import 'strip_composer.dart';
-import 'strip_saver.dart';
+import 'strip_share.dart';
 
 enum _Stage { frame, capture, result }
 
@@ -353,11 +353,18 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final ok = await saveStripPng(png, _fileName(_takenAt ?? DateTime.now()));
-      if (ok) {
-        // 웹은 브라우저 내려받기로 넘길 뿐이라 저장됐는지 알 수 없다.
-        messenger.showSnackBar(
-            const SnackBar(content: Text(kIsWeb ? '내려받기를 시작했어요' : '저장했어요')));
+      // 웹은 공유 시트를 사용자 제스처 안에서 열어야 해서 이 호출 앞에 await를 두지 않는다.
+      final outcome = await ref.read(stripSaverProvider)(
+          png, _fileName(_takenAt ?? DateTime.now()));
+      final message = switch (outcome) {
+        SaveOutcome.saved => '저장했어요',
+        SaveOutcome.shared => '공유했어요',
+        // 브라우저 내려받기로 넘길 뿐이라 저장됐는지 알 수 없다.
+        SaveOutcome.downloaded => '내려받기를 시작했어요',
+        null => null,
+      };
+      if (message != null) {
+        messenger.showSnackBar(SnackBar(content: Text(message)));
       }
     } catch (_) {
       messenger

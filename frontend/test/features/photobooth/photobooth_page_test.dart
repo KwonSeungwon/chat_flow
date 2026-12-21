@@ -11,6 +11,7 @@ import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
 import 'package:gossiplog/features/photobooth/photobooth_page.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
+import 'package:gossiplog/features/photobooth/strip_share.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 final _png = base64Decode(
@@ -130,7 +131,9 @@ void main() {
   });
 
   Future<void> pump(WidgetTester tester,
-      {Size size = const Size(390, 844), ThemeData? theme}) async {
+      {Size size = const Size(390, 844),
+      ThemeData? theme,
+      StripSaver? saver}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -156,6 +159,7 @@ void main() {
         }),
         photoboothNowProvider
             .overrideWithValue(() => DateTime(2026, 12, 25, 20, 5, 9)),
+        if (saver != null) stripSaverProvider.overrideWithValue(saver),
       ],
       child: MaterialApp(
         theme: theme ?? AppTheme.light,
@@ -667,6 +671,42 @@ void main() {
       expect(composed.last.shots, composed.first.shots);
       expect(cameras, hasLength(1));
       expect(shownStrip(tester).last, 2);
+    });
+  });
+
+  group('저장 결과 안내', () {
+    const cases = <SaveOutcome?, String?>{
+      SaveOutcome.saved: '저장했어요',
+      SaveOutcome.shared: '공유했어요',
+      SaveOutcome.downloaded: '내려받기를 시작했어요',
+      null: null, // 저장 위치 고르기를 취소
+    };
+    cases.forEach((outcome, message) {
+      testWidgets('$outcome', (tester) async {
+        Uint8List? got;
+        await pump(tester, saver: (bytes, name) async {
+          got = bytes;
+          return outcome;
+        });
+        await shootAll(tester);
+        await tester.tap(find.text('저장'));
+        await tester.pump();
+        await tester.pump();
+        expect(got, shownStrip(tester));
+        for (final m in cases.values.whereType<String>()) {
+          expect(find.text(m), m == message ? findsOneWidget : findsNothing);
+        }
+        expect(find.text('저장하지 못했어요. 다시 눌러 주세요.'), findsNothing);
+      });
+    });
+
+    testWidgets('저장이 실패하면 다시 누르라고 안내한다', (tester) async {
+      await pump(tester, saver: (bytes, name) async => throw StateError('x'));
+      await shootAll(tester);
+      await tester.tap(find.text('저장'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('저장하지 못했어요. 다시 눌러 주세요.'), findsOneWidget);
     });
   });
 

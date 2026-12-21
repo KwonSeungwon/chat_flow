@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'strip_composer.dart';
+import 'strip_saver.dart';
+import 'strip_share.dart';
 
 /// 포토부스가 쓰는 카메라. 위젯 테스트에서는 가짜로 바꾼다.
 abstract class BoothCamera {
@@ -140,6 +142,9 @@ typedef StripComposer = Future<Uint8List> Function(
 
 final stripComposerProvider =
     Provider<StripComposer>((ref) => composeStripFromBytes);
+
+/// 결과 PNG 저장. 웹은 공유 시트 우선·내려받기 대체, Android는 파일 저장.
+final stripSaverProvider = Provider<StripSaver>((ref) => saveStripPng);
 
 final photoboothNowProvider =
     Provider<DateTime Function()>((ref) => DateTime.now);
