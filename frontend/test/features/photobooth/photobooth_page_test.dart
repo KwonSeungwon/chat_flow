@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:camera/camera.dart' show CameraException;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -365,6 +366,26 @@ void main() {
     expect(composed.single.shots.map((b) => b.single), [0, 1, 2, 3]);
     expect(composed.single.mirror, isFalse); // 고른 사진은 원래 방향 그대로
     expect(find.text('저장'), findsOneWidget);
+  });
+
+  group('카메라 오류는 원인별로 무엇을 하면 되는지 알려 준다', () {
+    const cases = {
+      'CameraAccessDenied': '카메라 권한이 꺼져 있어요',
+      'cameraNotReadable': '다른 앱이 카메라를 쓰고 있어요',
+      cameraCodeNoCamera: '카메라를 찾지 못했어요',
+      cameraCodeInsecure: '이 주소에서는 카메라를 켤 수 없어요',
+    };
+    cases.forEach((code, title) {
+      testWidgets(code, (tester) async {
+        makeCamera = () => FakeCamera(initError: CameraException(code, 'x'));
+        await pump(tester);
+        await startCapture(tester);
+        expect(find.text(title), findsOneWidget);
+        // 어떤 원인이든 사진 고르기 대체 경로는 남는다.
+        expect(find.text('사진 4장 고르기'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    });
   });
 
   testWidgets('저장은 PNG 바이트를 파일로 내보낸다(Android 경로)', (tester) async {

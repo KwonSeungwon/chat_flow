@@ -32,6 +32,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   BoothCamera? _camera;
   _Cam _cam = _Cam.loading;
+  CameraIssue _camIssue = CameraIssue.unknown;
   final List<Uint8List> _shots = [];
   bool _running = false;
   int? _count;
@@ -124,11 +125,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         return;
       }
       setState(() => _cam = _Cam.ready);
-    } catch (_) {
+    } catch (e) {
       await cam.dispose();
       if (_disposed || _camera != cam) return;
       _camera = null;
-      setState(() => _cam = _Cam.unavailable);
+      setState(() {
+        _cam = _Cam.unavailable;
+        _camIssue = cameraIssueOf(e);
+      });
     }
   }
 
@@ -493,6 +497,28 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   }
 
   Widget _unavailable(XmasFrame f) {
+    final (title, body) = switch (_camIssue) {
+      CameraIssue.permissionDenied => (
+          '카메라 권한이 꺼져 있어요',
+          '브라우저 주소창의 설정이나 휴대폰 설정에서 카메라를 허용한 뒤 "카메라 다시 켜기"를 눌러요.',
+        ),
+      CameraIssue.inUse => (
+          '다른 앱이 카메라를 쓰고 있어요',
+          '영상통화나 카메라 앱, 카메라를 켠 다른 탭을 닫고 "카메라 다시 켜기"를 눌러요.',
+        ),
+      CameraIssue.notFound => (
+          '카메라를 찾지 못했어요',
+          '이 기기에서 카메라를 찾을 수 없어요. 갖고 있는 사진 4장으로 만들 수 있어요.',
+        ),
+      CameraIssue.insecure => (
+          '이 주소에서는 카메라를 켤 수 없어요',
+          '브라우저는 https 주소에서만 카메라를 열어요. https://app.gossiplog.com 으로 다시 열어 주세요.',
+        ),
+      CameraIssue.unknown => (
+          '카메라를 쓸 수 없어요',
+          '설정에서 카메라를 허용하면 바로 찍을 수 있어요. 갖고 있는 사진 4장으로 만들어도 돼요.',
+        ),
+    };
     return Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -500,13 +526,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         children: [
           Icon(Icons.no_photography_rounded, color: f.ink, size: 30),
           const SizedBox(height: 8),
-          Text('카메라를 쓸 수 없어요',
+          Text(title,
+              textAlign: TextAlign.center,
               style: TextStyle(
                   color: f.ink, fontSize: 16, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Flexible(
             child: Text(
-              '설정에서 카메라를 허용하면 바로 찍을 수 있어요. 갖고 있는 사진 4장으로 만들어도 돼요.',
+              body,
               textAlign: TextAlign.center,
               overflow: TextOverflow.fade,
               style: TextStyle(color: f.subInk, fontSize: 13, height: 1.35),

@@ -11,7 +11,7 @@ import 'strip_composer.dart';
 
 /// 포토부스가 쓰는 카메라. 위젯 테스트에서는 가짜로 바꾼다.
 abstract class BoothCamera {
-  /// 전면 카메라를 연다. 권한 거부·카메라 없음이면 던진다.
+  /// 전면 카메라를 연다. 권한 거부·카메라 없음이면 던진다([cameraIssueOf]로 원인을 나눈다).
   Future<void> initialize();
 
   /// 놓인 상자를 가운데 잘라 꽉 채우는 셀카(거울) 미리보기.
@@ -27,6 +27,48 @@ abstract class BoothCamera {
   Future<void> dispose();
 }
 
+/// 카메라를 못 켠 원인. 원인마다 사용자에게 할 일을 다르게 안내한다.
+enum CameraIssue { permissionDenied, inUse, notFound, insecure, unknown }
+
+/// 기기에 카메라가 하나도 없을 때 앱이 던지는 코드.
+const cameraCodeNoCamera = 'cameraNotFound';
+
+/// 웹이 https(보안 출처)가 아닐 때 앱이 던지는 코드. 이때 브라우저는
+/// navigator.mediaDevices를 주지 않아 camera_web이 원인을 알 수 없는 오류를 낸다.
+const cameraCodeInsecure = 'insecureContext';
+
+/// [CameraException.code]·[PlatformException.code]로 원인을 나눈다.
+/// 웹은 camera_web의 CameraErrorCode 문자열이나 DOMException 이름이 온다.
+CameraIssue cameraIssueOf(Object error) {
+  final code = switch (error) {
+    CameraException e => e.code,
+    PlatformException e => e.code,
+    _ => null,
+  };
+  return switch (code) {
+    'CameraAccessDenied' ||
+    'CameraAccessDeniedWithoutPrompt' ||
+    'CameraAccessRestricted' ||
+    'cameraPermission' ||
+    'NotAllowedError' ||
+    'cameraSecurity' =>
+      CameraIssue.permissionDenied,
+    'cameraNotReadable' || 'NotReadableError' => CameraIssue.inUse,
+    'cameraNotFound' ||
+    'NotFoundError' ||
+    'DevicesNotFoundError' =>
+      CameraIssue.notFound,
+    'cameraNotSupported' || cameraCodeInsecure => CameraIssue.insecure,
+    _ => CameraIssue.unknown,
+  };
+}
+
+/// 브라우저가 카메라를 막는 출처인지. localhost는 http여도 보안 출처로 본다.
+bool isInsecureWebOrigin(Uri origin) =>
+    origin.scheme != 'https' &&
+    origin.host != 'localhost' &&
+    origin.host != '127.0.0.1';
+
 class PluginBoothCamera implements BoothCamera {
   CameraController? _controller;
 
@@ -35,8 +77,11 @@ class PluginBoothCamera implements BoothCamera {
 
   @override
   Future<void> initialize() async {
+    if (kIsWeb && isInsecureWebOrigin(Uri.base)) {
+      throw CameraException(cameraCodeInsecure, 'https가 아닌 주소');
+    }
     final cameras = await availableCameras();
-    if (cameras.isEmpty) throw StateError('카메라 없음');
+    if (cameras.isEmpty) throw CameraException(cameraCodeNoCamera, '카메라 없음');
     final camera = cameras.firstWhere(
         (c) => c.lensDirection == CameraLensDirection.front,
         orElse: () => cameras.first);
