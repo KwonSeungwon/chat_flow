@@ -324,6 +324,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
         title: const Text('크리스마스 네컷'),
         backgroundColor: Colors.transparent,
         foregroundColor: f.ink,
+        titleTextStyle: Theme.of(context)
+            .appBarTheme
+            .titleTextStyle
+            ?.copyWith(color: f.ink),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
       ),
@@ -655,18 +659,18 @@ class _FrameOption extends StatelessWidget {
           children: [
             Expanded(
               child: Center(
-                child: AspectRatio(
-                  aspectRatio: 1 / 3,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: selected ? scheme.primary : Colors.transparent,
-                        width: 2.5,
-                      ),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: selected ? scheme.primary : Colors.transparent,
+                      width: 2.5,
                     ),
+                  ),
+                  child: AspectRatio(
+                    aspectRatio: 1 / 3,
                     child: RepaintBoundary(
                       child: CustomPaint(
                         painter: _StripPreviewPainter(frame, date, fontFamily),

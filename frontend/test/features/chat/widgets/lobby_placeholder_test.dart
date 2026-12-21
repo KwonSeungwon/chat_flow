@@ -22,9 +22,9 @@ void main() {
   Rect tile(WidgetTester tester, String title) => tester
       .getRect(find.ancestor(of: find.text(title), matching: find.byType(InkWell)));
 
-  const titles = ['새 채팅방 만들기', '위키 던전', '공동 장부'];
+  const titles = ['새 채팅방 만들기', '위키 던전', '공동 장부', '크리스마스 네컷'];
 
-  testWidgets('phone 390x844: three entries, no overflow, anchored low',
+  testWidgets('phone 390x844: four entries, no overflow, anchored low',
       (tester) async {
     await pumpAt(tester, const Size(390, 844));
     expect(tester.takeException(), isNull);
@@ -35,15 +35,14 @@ void main() {
       expect(r.left, 16);
     }
     // 채팅방처럼 엄지 쪽(아래)에 붙는다.
-    expect(tile(tester, '공동 장부').bottom, greaterThan(844 - 60));
-    // 순서: 만들기 → 위키 던전 → 공동 장부, 간격은 촘촘하게.
-    final a = tile(tester, titles[0]);
-    final b = tile(tester, titles[1]);
-    final c = tile(tester, titles[2]);
-    expect(b.top - a.bottom, lessThan(20));
-    expect(c.top - b.bottom, lessThan(20));
-    expect(b.top, greaterThan(a.bottom));
-    expect(c.top, greaterThan(b.bottom));
+    expect(tile(tester, '크리스마스 네컷').bottom, greaterThan(844 - 60));
+    // 순서: 만들기 → 위키 던전 → 공동 장부 → 크리스마스 네컷, 간격은 촘촘하게.
+    for (var i = 1; i < titles.length; i++) {
+      final prev = tile(tester, titles[i - 1]);
+      final cur = tile(tester, titles[i]);
+      expect(cur.top, greaterThan(prev.bottom));
+      expect(cur.top - prev.bottom, lessThan(20));
+    }
   });
 
   testWidgets('phone in dark mode renders without overflow', (tester) async {
@@ -60,7 +59,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -600));
     await tester.pump();
-    expect(tile(tester, '공동 장부').bottom, lessThanOrEqualTo(300));
+    expect(tile(tester, '크리스마스 네컷').bottom, lessThanOrEqualTo(300));
   });
 
   testWidgets('tablet portrait next to the sidebar centers the tiles',
@@ -87,7 +86,8 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('tiles open the dialog, /world and /ledger', (tester) async {
+  testWidgets('tiles open the dialog, /world, /ledger and /photobooth',
+      (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -97,6 +97,8 @@ void main() {
           builder: (_, __) => const Scaffold(body: LobbyPlaceholder())),
       GoRoute(path: '/world', builder: (_, __) => const Text('WORLD')),
       GoRoute(path: '/ledger', builder: (_, __) => const Text('LEDGER')),
+      GoRoute(
+          path: '/photobooth', builder: (_, __) => const Text('PHOTOBOOTH')),
     ]);
     addTearDown(router.dispose);
     await tester.pumpWidget(ProviderScope(
@@ -117,6 +119,12 @@ void main() {
     await tester.tap(find.text('공동 장부'));
     await tester.pumpAndSettle();
     expect(find.text('LEDGER'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('크리스마스 네컷'));
+    await tester.pumpAndSettle();
+    expect(find.text('PHOTOBOOTH'), findsOneWidget);
   });
 
   testWidgets('desktop: tiles capped at 440px and centered', (tester) async {
@@ -129,7 +137,7 @@ void main() {
     }
     // 넓은 화면에서는 세로 가운데에 둔다.
     final top = tile(tester, titles[0]).top;
-    final bottom = tile(tester, titles[2]).bottom;
+    final bottom = tile(tester, titles.last).bottom;
     expect(top, greaterThan(200));
     expect(bottom, lessThan(1080 - 200));
   });
