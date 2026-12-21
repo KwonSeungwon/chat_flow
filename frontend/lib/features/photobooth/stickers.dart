@@ -373,16 +373,16 @@ PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
     case StickerKind.santaHat:
       w = fw * 1.35;
       cx = fx + fw * 0.55;
-      // 털 챙(그림 높이의 82% 지점)이 이마 위쪽에 걸치게.
-      cy = fy + fh * 0.12 - (0.82 - 0.5) * w * kind.aspect;
+      // 털 챙(그림 높이의 82% 지점)이 머리선에 걸치게. 얼굴 상자 위쪽은 눈썹 근처라 더 올린다.
+      cy = fy - fh * 0.2 - (0.82 - 0.5) * w * kind.aspect;
     case StickerKind.antlers:
       w = fw * 1.6;
       cx = fx + fw / 2;
-      cy = fy + fh * 0.05 - 0.47 * w * kind.aspect;
+      cy = fy - fh * 0.15 - 0.47 * w * kind.aspect;
     case StickerKind.ribbon:
       w = fw * 0.55;
       cx = fx + fw * 0.85;
-      cy = fy + fh * 0.02;
+      cy = fy - fh * 0.1;
       rotation = 0.35;
     case StickerKind.star:
       w = fw * 0.5;

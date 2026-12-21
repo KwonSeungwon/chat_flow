@@ -261,13 +261,11 @@ class _StickerCanvasState extends State<StickerCanvas> {
     final cell = StripLayout.cells[s.cell];
     final c = s.centerIn(cell);
     final size = s.sizeIn(cell);
-    final pad = 6 / k;
-    final tl = c +
-        _rotate(
-            Offset(-size.width / 2 - pad, -size.height / 2 - pad), s.rotation);
-    final br = c +
-        _rotate(
-            Offset(size.width / 2 + pad, size.height / 2 + pad), s.rotation);
+    // 작은 스티커도 지우기·손잡이 버튼이 겹치지 않게 상자를 화면에서 최소 52px로 본다.
+    final hw = math.max(size.width / 2 + 6 / k, 26 / k);
+    final hh = math.max(size.height / 2 + 6 / k, 26 / k);
+    final tl = c + _rotate(Offset(-hw, -hh), s.rotation);
+    final br = c + _rotate(Offset(hw, hh), s.rotation);
     return (_toLocal(tl, k), _toLocal(br, k));
   }
 }
