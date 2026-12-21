@@ -873,16 +873,6 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
-                child: _captionField(
-                  onChanged: _onResultCaptionChanged,
-                  onSubmitted: _onResultCaptionSubmitted,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
                 child: Row(
                   children: [
                     for (final f in XmasFrame.values) ...[
@@ -896,6 +886,16 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                       ),
                     ],
                   ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: _captionField(
+                  onChanged: _onResultCaptionChanged,
+                  onSubmitted: _onResultCaptionSubmitted,
                 ),
               ),
             ),
