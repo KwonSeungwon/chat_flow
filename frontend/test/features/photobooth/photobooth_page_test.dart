@@ -622,6 +622,30 @@ void main() {
     expect(shownStrip(tester), first);
     expect(find.text('프레임을 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
     expect(find.byKey(const Key('photobooth-recomposing')), findsNothing);
+    // 선택도 이전 프레임으로 돌아가서, 같은 프레임을 다시 누르면 다시 합성한다.
+    composeHolds = null;
+    await tester.tap(find.text('산타 레드'));
+    await tester.pump();
+    await tester.pump();
+    expect(composed, hasLength(3));
+    expect(composed.last.frame, XmasFrame.santaRed);
+  });
+
+  testWidgets('네 번째 컷 뒤 합성이 실패하면 정지 화면을 걷고 라이브 미리보기로 돌아간다', (tester) async {
+    await pump(tester);
+    composeHolds = [];
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    composeHolds!.single.completeError(StateError('decode'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('네컷을 만들지 못했어요. 다시 찍어 주세요.'), findsOneWidget);
+    expect(find.byKey(const Key('photobooth-freeze')), findsNothing);
+    expect(find.byKey(const Key('fake-preview')), findsOneWidget);
   });
 
   group('하단 문구', () {
@@ -671,6 +695,50 @@ void main() {
       expect(composed.last.shots, composed.first.shots);
       expect(cameras, hasLength(1));
       expect(shownStrip(tester).last, 2);
+    });
+
+    FilledButton saveButton(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.ancestor(
+            of: find.text('저장'),
+            matching: find.byWidgetPredicate((w) => w is FilledButton)));
+
+    testWidgets('문구를 고친 직후(다시 합성 전)에는 예전 문구 결과를 저장하지 않는다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.enterText(captionField, '눈사람 둘');
+      await tester.pump();
+      expect(saveButton(tester).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(composed.last.caption, '눈사람 둘');
+      expect(saveButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('문구 때문에 다시 합성하다 실패하면 입력칸을 결과와 같은 문구로 되돌린다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      composeHolds = [];
+      await tester.enterText(captionField, '눈사람 둘');
+      await tester.pump(const Duration(seconds: 1));
+      composeHolds!.single.completeError(StateError('decode'));
+      await tester.pump();
+      await tester.pump();
+      final editable = tester.widget<EditableText>(find.descendant(
+          of: captionField, matching: find.byType(EditableText)));
+      expect(editable.controller.text, '', reason: '결과에 들어간 문구(기본값) 그대로');
+      expect(find.text('문구를 바꾸지 못했어요. 다시 입력해 주세요.'), findsOneWidget);
+    });
+
+    testWidgets('문구를 고치고 바로 다시 찍기를 누르면 이전 사진으로 합성하지 않는다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.enterText(captionField, '눈사람 둘');
+      await tester.pump();
+      await tester.tap(find.text('다시 찍기'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(composed, hasLength(1));
+      expect(find.text('문구를 바꾸지 못했어요. 다시 입력해 주세요.'), findsNothing);
     });
   });
 

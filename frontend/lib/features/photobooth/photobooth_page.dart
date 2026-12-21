@@ -64,6 +64,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   List<Uint8List> _sources = const [];
   bool _sourcesMirror = false;
   XmasFrame _stripFrame = XmasFrame.snowNight;
+  // 화면의 스트립에 들어간 문구 입력값. 다시 합성이 실패하면 입력칸을 이 값으로 되돌린다.
+  String _stripCaptionText = '';
   // 합성 요청마다 올린다. 늦게 끝난 앞선 합성은 결과를 버린다.
   int _composeGen = 0;
   bool _recomposing = false;
@@ -131,9 +133,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   void _startCapture() {
     _stopTimers();
+    _captionDebounce?.cancel();
+    _captionDebounce = null;
     _composeGen++;
     setState(() {
       _recomposing = false;
+      _sources = const [];
       _stage = _Stage.capture;
       _shots.clear();
       _strip = null;
@@ -264,6 +269,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _sources = shots;
         _sourcesMirror = mirror;
         _stripFrame = _frame;
+        _stripCaptionText = _captionCtl.text;
+        _recomposing = false;
         _takenAt = takenAt;
         _stage = _Stage.result;
       });
@@ -271,6 +278,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       if (_disposed || gen != _composeGen) return;
       setState(() {
         _composing = false;
+        _freezeShot = null;
         _shots.clear();
         _notice = '네컷을 만들지 못했어요. 다시 찍어 주세요.';
       });
@@ -283,6 +291,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     if (takenAt == null || _sources.isEmpty) return;
     final gen = ++_composeGen;
     final frame = _frame;
+    final captionText = _captionCtl.text;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _recomposing = true);
     try {
@@ -293,25 +302,36 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       setState(() {
         _strip = png;
         _stripFrame = frame;
+        _stripCaptionText = captionText;
         _recomposing = false;
       });
     } catch (_) {
       if (_disposed || gen != _composeGen) return;
+      final frameChanged = frame != _stripFrame;
+      _captionDebounce?.cancel();
+      _captionDebounce = null;
       setState(() {
         _recomposing = false;
         _frame = _stripFrame;
+        // 화면의 스트립과 입력칸이 어긋난 채 저장되지 않게 되돌린다.
+        _captionCtl.text = _stripCaptionText;
       });
-      messenger.showSnackBar(
-          const SnackBar(content: Text('프레임을 바꾸지 못했어요. 다시 골라 주세요.')));
+      messenger.showSnackBar(SnackBar(
+          content: Text(frameChanged
+              ? '프레임을 바꾸지 못했어요. 다시 골라 주세요.'
+              : '문구를 바꾸지 못했어요. 다시 입력해 주세요.')));
     }
   }
 
   /// 결과 화면에서 문구를 고치면 입력이 멈춘 뒤 한 번 다시 합성한다.
   void _onResultCaptionChanged(String _) {
     _captionDebounce?.cancel();
-    _captionDebounce = Timer(const Duration(milliseconds: 600), () {
-      _captionDebounce = null;
-      if (!_disposed) _recompose();
+    // 다시 합성할 때까지 저장을 잠근다(입력칸과 다른 문구가 저장되지 않게).
+    setState(() {
+      _captionDebounce = Timer(const Duration(milliseconds: 600), () {
+        _captionDebounce = null;
+        if (!_disposed) _recompose();
+      });
     });
   }
 
@@ -917,7 +937,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                     const SizedBox(width: 10),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: _saving || _recomposing ? null : _save,
+                        onPressed:
+                            _saving || _recomposing || _captionDebounce != null
+                                ? null
+                                : _save,
                         icon: const Icon(Icons.download_rounded),
                         label: const Text('저장'),
                         style: FilledButton.styleFrom(
