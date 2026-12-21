@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'photo_filter.dart';
+import 'stickers.dart';
 
 /// 필터 고르기. 견본 원(살구·빨강·초록·파랑 네 조각)에 실제 색행렬을 입혀 보여 준다.
 class FilterPicker extends StatelessWidget {
@@ -10,6 +11,8 @@ class FilterPicker extends StatelessWidget {
     required this.onChanged,
     required this.ink,
     required this.subInk,
+    this.trailing,
+    this.alignment = WrapAlignment.center,
   });
 
   final PhotoFilter selected;
@@ -17,10 +20,16 @@ class FilterPicker extends StatelessWidget {
   final Color ink;
   final Color subInk;
 
+  /// 필터 뒤에 같은 줄로 붙이는 버튼(눈 켜기).
+  final Widget? trailing;
+  final WrapAlignment alignment;
+
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    // 좁은 칸에서는 두 줄로 접힌다.
+    return Wrap(
+      alignment: alignment,
+      runSpacing: 4,
       children: [
         for (final f in PhotoFilter.values)
           _FilterOption(
@@ -31,6 +40,7 @@ class FilterPicker extends StatelessWidget {
             subInk: subInk,
             onTap: () => onChanged(f),
           ),
+        if (trailing != null) trailing!,
       ],
     );
   }
@@ -175,4 +185,77 @@ class SnowToggle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 스티커 고르기. 버튼마다 실제 스티커 그림을 그린다.
+class StickerPalette extends StatelessWidget {
+  const StickerPalette({
+    super.key,
+    required this.enabled,
+    required this.accent,
+    required this.border,
+    required this.onPick,
+  });
+
+  final bool enabled;
+  final Color accent;
+  final Color border;
+  final ValueChanged<StickerKind> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final k in StickerKind.values)
+          Semantics(
+            button: true,
+            enabled: enabled,
+            label: '${k.label} 스티커 붙이기',
+            excludeSemantics: true,
+            child: Tooltip(
+              message: k.label,
+              child: Material(
+                color: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: border),
+                ),
+                child: InkWell(
+                  key: Key('photobooth-sticker-${k.name}'),
+                  onTap: enabled ? () => onPick(k) : null,
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Opacity(
+                      opacity: enabled ? 1 : 0.4,
+                      child: CustomPaint(painter: _StickerIconPainter(k)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StickerIconPainter extends CustomPainter {
+  _StickerIconPainter(this.kind);
+
+  final StickerKind kind;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width * 0.74;
+    final h = w * kind.aspect;
+    paintSticker(canvas, kind,
+        Rect.fromCenter(center: size.center(Offset.zero), width: w, height: h));
+  }
+
+  @override
+  bool shouldRepaint(_StickerIconPainter old) => old.kind != kind;
 }

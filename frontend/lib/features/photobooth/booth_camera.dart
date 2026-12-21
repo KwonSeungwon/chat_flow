@@ -197,7 +197,8 @@ Future<Uint8List> composeStripFromBytes(
         fontFamily: await _stripFont(),
         caption: style.caption,
         filter: style.filter,
-        snowSeed: style.snowSeed);
+        snowSeed: style.snowSeed,
+        stickers: style.stickers);
   } finally {
     for (final i in images) {
       i.dispose();

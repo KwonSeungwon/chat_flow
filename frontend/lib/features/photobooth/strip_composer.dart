@@ -2,12 +2,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'frame_decor.dart';
 import 'photo_filter.dart';
 import 'snowfall.dart';
+import 'stickers.dart';
 
 /// 크리스마스 프레임 3종. 장식은 [paintStrip]이 캔버스에 직접 그린다.
 enum XmasFrame {
@@ -66,6 +67,7 @@ class StripStyle {
     this.caption = defaultCaption,
     this.filter = PhotoFilter.original,
     this.snowSeed,
+    this.stickers = const [],
   });
 
   final XmasFrame frame;
@@ -75,16 +77,25 @@ class StripStyle {
   /// 칸 위에 뿌리는 눈의 시드. null이면 눈을 뿌리지 않는다.
   final int? snowSeed;
 
+  /// 칸 위 스티커(칸 좌표).
+  final List<PlacedSticker> stickers;
+
+  /// 화면 바탕용: 스티커만 뺀 같은 꾸미기.
+  StripStyle withoutStickers() => StripStyle(
+      frame: frame, caption: caption, filter: filter, snowSeed: snowSeed);
+
   @override
   bool operator ==(Object other) =>
       other is StripStyle &&
       other.frame == frame &&
       other.caption == caption &&
       other.filter == filter &&
-      other.snowSeed == snowSeed;
+      other.snowSeed == snowSeed &&
+      listEquals(other.stickers, stickers);
 
   @override
-  int get hashCode => Object.hash(frame, caption, filter, snowSeed);
+  int get hashCode =>
+      Object.hash(frame, caption, filter, snowSeed, Object.hashAll(stickers));
 }
 
 /// 1200x3600 스트립 안의 칸 배치. 칸은 4:3 가로(둘이 나란히 서는 구도).
@@ -179,6 +190,7 @@ Future<Uint8List> composeStrip(
   String caption = defaultCaption,
   PhotoFilter filter = PhotoFilter.original,
   int? snowSeed,
+  List<PlacedSticker> stickers = const [],
 }) async {
   if (shots.length != 4) {
     throw ArgumentError.value(shots.length, 'shots', '사진은 네 장이어야 합니다');
@@ -194,7 +206,8 @@ Future<Uint8List> composeStrip(
       fontFamily: fontFamily,
       caption: caption,
       filter: filter,
-      snowSeed: snowSeed);
+      snowSeed: snowSeed,
+      stickers: stickers);
   final picture = recorder.endRecording();
   final image = await picture.toImage(
       StripLayout.width.toInt(), StripLayout.height.toInt());
@@ -218,6 +231,7 @@ void paintStrip(
   String caption = defaultCaption,
   PhotoFilter filter = PhotoFilter.original,
   int? snowSeed,
+  List<PlacedSticker> stickers = const [],
 }) {
   const full = Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height);
   canvas.drawRect(
@@ -254,11 +268,19 @@ void paintStrip(
             ..colorFilter = filter.colorFilter);
     }
     canvas.restore();
-    // 칸 위 꾸미기(눈)는 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
-    if (shot != null && snowSeed != null) {
+    // 칸 위 꾸미기(눈, 스티커)는 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
+    final cellStickers = [
+      if (shot != null)
+        for (final s in stickers)
+          if (s.cell == i) s
+    ];
+    if (shot != null && (snowSeed != null || cellStickers.isNotEmpty)) {
       canvas.save();
       canvas.clipRRect(rrect);
-      paintCellSnow(canvas, cell, snowSeed, i);
+      if (snowSeed != null) paintCellSnow(canvas, cell, snowSeed, i);
+      for (final s in cellStickers) {
+        paintPlacedSticker(canvas, s, cell);
+      }
       canvas.restore();
     }
     canvas.drawRRect(

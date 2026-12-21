@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart' show CameraException;
@@ -9,8 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
+import 'package:gossiplog/features/photobooth/face_finder.dart';
 import 'package:gossiplog/features/photobooth/photo_filter.dart';
 import 'package:gossiplog/features/photobooth/snowfall.dart';
+import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/photobooth_page.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 import 'package:gossiplog/features/photobooth/strip_share.dart';
@@ -140,6 +143,24 @@ class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
   }
 }
 
+class _FakeFaces implements FaceFinder {
+  _FakeFaces(this.result);
+
+  /// i번째 호출(0부터)의 결과. null이면 던진다.
+  final DetectedFaces? Function(int i) result;
+  int calls = 0;
+  Completer<void>? hold;
+
+  @override
+  Future<DetectedFaces> find(Uint8List encodedPhoto) async {
+    final i = calls++;
+    if (hold != null) await hold!.future;
+    final r = result(i);
+    if (r == null) throw StateError('no detector');
+    return r;
+  }
+}
+
 void main() {
   late List<FakeCamera> cameras;
   late List<_ComposeCall> composed;
@@ -160,7 +181,8 @@ void main() {
   Future<void> pump(WidgetTester tester,
       {Size size = const Size(390, 844),
       ThemeData? theme,
-      StripSaver? saver}) async {
+      StripSaver? saver,
+      FaceFinder? faces}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -187,6 +209,7 @@ void main() {
             .overrideWithValue(() => DateTime(2026, 12, 25, 20, 5, 9)),
         photoboothSeedProvider.overrideWithValue(() => 4242),
         if (saver != null) stripSaverProvider.overrideWithValue(saver),
+        faceFinderProvider.overrideWithValue(faces),
       ],
       child: MaterialApp(
         theme: theme ?? AppTheme.light,
@@ -995,6 +1018,281 @@ void main() {
       }
       await tester.pump();
       expect(composed.single.style.snowSeed, isNull);
+    });
+  });
+
+  group('스티커', () {
+    final canvas = find.byKey(const Key('photobooth-sticker-canvas'));
+    Finder palette(StickerKind k) => find.byKey(Key('photobooth-sticker-${k.name}'));
+    final deleteButton = find.byKey(const Key('photobooth-sticker-delete'));
+    final handle = find.byKey(const Key('photobooth-sticker-handle'));
+    const debounce = Duration(milliseconds: 700);
+
+    FilledButton saveButton(WidgetTester tester) =>
+        tester.widget<FilledButton>(find.ancestor(
+            of: find.text('저장'),
+            matching: find.byWidgetPredicate((w) => w is FilledButton)));
+
+    /// 캔버스가 보여 주는 스트립 영역(1200x3600 좌표)의 점을 화면 좌표로.
+    /// 캔버스는 스트립 전체(또는 크게 보기에서는 칸 하나)를 보여 준다.
+    Offset onScreen(WidgetTester tester, Offset stripPoint,
+        {Rect region = const Rect.fromLTWH(0, 0, 1200, 3600)}) {
+      final r = tester.getRect(canvas);
+      final k = r.width / region.width;
+      return r.topLeft + (stripPoint - region.topLeft) * k;
+    }
+
+    Offset stickerCenter(WidgetTester tester, PlacedSticker s,
+            {Rect region = const Rect.fromLTWH(0, 0, 1200, 3600)}) =>
+        onScreen(tester, s.centerIn(StripLayout.cells[s.cell]), region: region);
+
+    testWidgets('스티커를 누르면 첫 칸 가운데에 놓이고, 저장본에만 그려 넣는다', (tester) async {
+      Uint8List? saved;
+      await pump(tester, saver: (b, n) async {
+        saved = b;
+        return SaveOutcome.saved;
+      });
+      await shootAll(tester);
+      final base = shownStrip(tester);
+      await tester.tap(palette(StickerKind.rudolphNose));
+      await tester.pump();
+      expect(saveButton(tester).onPressed, isNull, reason: '저장본에 넣기 전');
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed, hasLength(2));
+      final s = composed.last.style.stickers.single;
+      expect(s.kind, StickerKind.rudolphNose);
+      expect(s.cell, 0);
+      expect(s.center, const Offset(0.5, 0.5));
+      expect(composed.last.shots, composed.first.shots);
+      // 화면은 스티커 없는 바탕 위에 스티커를 따로 그려 움직이고, 저장은 스티커가 들어간 PNG.
+      expect(shownStrip(tester), base);
+      await tester.tap(find.text('저장'));
+      await tester.pump();
+      await tester.pump();
+      expect(saved, Uint8List.fromList([..._png, 2]));
+    });
+
+    testWidgets('끌어서 옮기고, 지우면 다시 합성하지 않고 바탕으로 돌아간다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.tap(palette(StickerKind.star));
+      await tester.pump(debounce);
+      await tester.pump();
+      final placed = composed.last.style.stickers.single;
+      await tester.dragFrom(stickerCenter(tester, placed), const Offset(24, 10));
+      await tester.pump();
+      expect(saveButton(tester).onPressed, isNull, reason: '옮긴 뒤 다시 합성 전');
+      await tester.pump(debounce);
+      await tester.pump();
+      final moved = composed.last.style.stickers.single;
+      expect(moved.cell, 0);
+      expect(moved.center.dx, greaterThan(placed.center.dx));
+      expect(moved.center.dy, greaterThan(placed.center.dy));
+      expect(saveButton(tester).onPressed, isNotNull);
+
+      final count = composed.length;
+      await tester.tap(deleteButton);
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed, hasLength(count), reason: '스티커가 없으면 바탕이 곧 저장본');
+      expect(deleteButton, findsNothing);
+      expect(saveButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('두 손가락으로 확대·회전한다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.tap(palette(StickerKind.santaHat));
+      await tester.pump(debounce);
+      await tester.pump();
+      final before = composed.last.style.stickers.single;
+      final c = stickerCenter(tester, before);
+      final a = await tester.startGesture(c - const Offset(10, 0));
+      final b = await tester.startGesture(c + const Offset(10, 0), pointer: 7);
+      await tester.pump();
+      // 두 손가락 사이를 세 배로 벌리면서 90도 돌린다(20px → 60px).
+      for (var i = 1; i <= 10; i++) {
+        final t = i / 10 * math.pi / 2;
+        final r = 10 + 20 * i / 10;
+        final v = Offset(math.cos(t) * r, math.sin(t) * r);
+        await b.moveTo(c + v);
+        await a.moveTo(c - v);
+        await tester.pump();
+      }
+      await a.up();
+      await b.up();
+      await tester.pump(debounce);
+      await tester.pump();
+      final after = composed.last.style.stickers.single;
+      expect(after.width, greaterThan(before.width * 1.3));
+      expect(after.rotation.abs(), greaterThan(0.5));
+    });
+
+    testWidgets('모서리 손잡이를 끌면 크기와 각도가 바뀐다(마우스·펜)', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.tap(palette(StickerKind.antlers));
+      await tester.pump(debounce);
+      await tester.pump();
+      final before = composed.last.style.stickers.single;
+      final h = tester.getCenter(handle);
+      final c = stickerCenter(tester, before);
+      await tester.dragFrom(h, (h - c) * 0.6);
+      await tester.pump(debounce);
+      await tester.pump();
+      final after = composed.last.style.stickers.single;
+      expect(after.width, greaterThan(before.width * 1.3));
+    });
+
+    testWidgets('프레임·필터를 바꿔 다시 합성해도 스티커는 같은 칸 같은 자리에 남는다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.tap(palette(StickerKind.ribbon));
+      await tester.pump(debounce);
+      await tester.pump();
+      final placed = composed.last.style.stickers;
+      await tester.tap(find.text('산타 레드'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final base = composed[composed.length - 2];
+      expect(base.style.stickers, isEmpty, reason: '화면용 바탕');
+      expect(base.frame, XmasFrame.santaRed);
+      expect(composed.last.frame, XmasFrame.santaRed);
+      expect(composed.last.style.stickers, placed);
+    });
+
+    testWidgets('스티커 합성이 실패하면 스티커를 저장본과 같은 상태로 되돌린다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      composeHolds = [];
+      await tester.tap(palette(StickerKind.star));
+      await tester.pump(debounce);
+      composeHolds!.single.completeError(StateError('x'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('스티커를 바꾸지 못했어요. 다시 해 주세요.'), findsOneWidget);
+      expect(deleteButton, findsNothing);
+      expect(saveButton(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('다시 찍으면 스티커를 비운다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.tap(palette(StickerKind.star));
+      await tester.pump(debounce);
+      await tester.pump();
+      await tester.tap(find.text('다시 찍기'));
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await oneShot(tester);
+      }
+      await tester.pump();
+      expect(composed.last.style.stickers, isEmpty);
+    });
+
+    testWidgets('폰에서는 칸 하나를 크게 보고 붙일 수 있다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.tap(find.byKey(const Key('photobooth-sticker-zoom')));
+      await tester.pump();
+      final r = tester.getRect(canvas);
+      expect(r.width, greaterThan(300));
+      expect(r.width / r.height, closeTo(4 / 3, 0.02));
+      await tester.tap(find.byKey(const Key('photobooth-zoom-cell-2')));
+      await tester.pump();
+      await tester.tap(palette(StickerKind.rudolphNose));
+      await tester.pump(debounce);
+      await tester.pump();
+      final s = composed.last.style.stickers.single;
+      expect(s.cell, 2);
+      final region = StripLayout.cells[2];
+      await tester.dragFrom(
+          stickerCenter(tester, s, region: region), const Offset(-60, 0));
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers.single.center.dx, lessThan(0.4));
+      await tester.tap(find.text('다 붙였어요'));
+      await tester.pump();
+      expect(resultStrip, findsOneWidget);
+    });
+
+    group('얼굴에 맞춰 자동으로 놓기', () {
+      // 400x300(칸과 같은 4:3) 원본에서 (100,75) 100x100 얼굴.
+      const face = Rect.fromLTWH(100, 75, 100, 100);
+      DetectedFaces? oneFaceOnEven(int i) =>
+          DetectedFaces(const Size(400, 300), i.isEven ? [face] : const []);
+
+      testWidgets('찾은 얼굴마다 붙이고, 인식은 처음 누를 때 한 번만 한다', (tester) async {
+        final finder = _FakeFaces(oneFaceOnEven);
+        await pump(tester, faces: finder);
+        await shootAll(tester);
+        expect(finder.calls, 0, reason: '결과가 떠도 모델을 미리 부르지 않는다');
+        await tester.tap(palette(StickerKind.rudolphNose));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(debounce);
+        await tester.pump();
+        expect(finder.calls, 4);
+        final stickers = composed.last.style.stickers;
+        expect(stickers.map((s) => s.cell), [0, 2]);
+        // Android 경로(거울 합성)라 얼굴 x(0.25~0.5)가 0.5~0.75로 뒤집힌다.
+        expect(stickers.first.center.dx, closeTo(0.625, 0.02));
+        expect(find.text('얼굴 2곳에 붙였어요. 끌어서 옮길 수 있어요.'), findsOneWidget);
+
+        await tester.tap(palette(StickerKind.santaHat));
+        await tester.pump();
+        await tester.pump();
+        expect(finder.calls, 4, reason: '같은 사진은 다시 인식하지 않는다');
+      });
+
+      testWidgets('얼굴을 못 찾거나 인식기가 실패하면 칸 가운데에 놓는다', (tester) async {
+        await pump(tester, faces: _FakeFaces((i) => null));
+        await shootAll(tester);
+        await tester.tap(palette(StickerKind.star));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(debounce);
+        await tester.pump();
+        final s = composed.last.style.stickers.single;
+        expect(s.center, const Offset(0.5, 0.5));
+        expect(find.text('얼굴을 찾지 못해 가운데에 놓았어요. 끌어서 옮겨 주세요.'), findsOneWidget);
+      });
+
+      testWidgets('얼굴에 맞추기를 끄면 인식하지 않고 가운데에 놓는다', (tester) async {
+        final finder = _FakeFaces(oneFaceOnEven);
+        await pump(tester, faces: finder);
+        await shootAll(tester);
+        await tester.tap(find.byKey(const Key('photobooth-sticker-auto')));
+        await tester.pump();
+        await tester.tap(palette(StickerKind.star));
+        await tester.pump(debounce);
+        await tester.pump();
+        expect(finder.calls, 0);
+        expect(composed.last.style.stickers.single.center, const Offset(0.5, 0.5));
+      });
+
+      testWidgets('인식이 끝나기 전에 다시 찍으면 늦게 온 결과로 스티커를 붙이지 않는다', (tester) async {
+        final finder = _FakeFaces(oneFaceOnEven)..hold = Completer<void>();
+        await pump(tester, faces: finder);
+        await shootAll(tester);
+        await tester.tap(palette(StickerKind.rudolphNose));
+        await tester.pump();
+        expect(find.text('얼굴 찾는 중'), findsOneWidget);
+        expect(saveButton(tester).onPressed, isNotNull,
+            reason: '인식을 기다리는 동안에도 지금 결과는 저장할 수 있다');
+        await tester.tap(find.text('다시 찍기'));
+        await tester.pump();
+        finder.hold!.complete();
+        await tester.pump();
+        await tester.pump(debounce);
+        expect(composed, hasLength(1));
+        expect(tester.takeException(), isNull);
+      });
     });
   });
 
