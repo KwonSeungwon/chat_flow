@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,7 +25,8 @@ class PhotoboothPage extends ConsumerStatefulWidget {
   ConsumerState<PhotoboothPage> createState() => _PhotoboothPageState();
 }
 
-class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
+class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
+    with WidgetsBindingObserver {
   _Stage _stage = _Stage.frame;
   XmasFrame _frame = XmasFrame.snowNight;
 
@@ -47,7 +48,35 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
   bool _saving = false;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// 앱이 뒤로 가면 촬영을 멈추고 카메라를 끈다(웹 탭 이동 포함). 찍어 둔 컷은
+  /// 남기고, 돌아오면 카메라를 다시 켜서 셔터로 남은 컷부터 이어 찍는다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_stage != _Stage.capture) return;
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (_camera == null && !_running) return;
+      _stopTimers();
+      _releaseCamera();
+      setState(() {
+        _running = false;
+        _count = null;
+        _flash = false;
+        _cam = _Cam.loading;
+      });
+    } else if (state == AppLifecycleState.resumed && _camera == null) {
+      _openCamera();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _disposed = true;
     _stopTimers();
     _releaseCamera();
@@ -201,8 +230,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
         if (f.bytes != null) f.bytes!,
     ];
     if (bytes.length != PhotoboothPage.shotCount) {
-      setState(() => _notice =
-          '사진을 4장 골라 주세요. 지금 ${bytes.length}장을 골랐어요.');
+      setState(() => _notice = '사진을 4장 골라 주세요. 지금 ${bytes.length}장을 골랐어요.');
       return;
     }
     await _compose(bytes, mirror: false);
@@ -216,11 +244,13 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
     try {
       final ok = await saveStripPng(png, _fileName(_takenAt ?? DateTime.now()));
       if (ok) {
-        messenger.showSnackBar(const SnackBar(content: Text('저장했어요')));
+        // 웹은 브라우저 내려받기로 넘길 뿐이라 저장됐는지 알 수 없다.
+        messenger.showSnackBar(
+            const SnackBar(content: Text(kIsWeb ? '내려받기를 시작했어요' : '저장했어요')));
       }
     } catch (_) {
-      messenger.showSnackBar(
-          const SnackBar(content: Text('저장하지 못했어요. 다시 눌러 주세요.')));
+      messenger
+          .showSnackBar(const SnackBar(content: Text('저장하지 못했어요. 다시 눌러 주세요.')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -382,7 +412,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
                 ? Transform.flip(
                     flipX: mirrorThumb,
                     child: Image.memory(_shots[i],
-                        fit: BoxFit.cover, gaplessPlayback: true))
+                        // 작은 칸이라 원본 해상도로 디코드하지 않는다.
+                        cacheWidth: 120,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true))
                 : null,
           ),
         ],
@@ -430,7 +463,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
                         fontSize: 112,
                         fontWeight: FontWeight.w800,
                         height: 1,
-                        shadows: [Shadow(blurRadius: 18, color: Colors.black45)],
+                        shadows: [
+                          Shadow(blurRadius: 18, color: Colors.black45)
+                        ],
                       )),
                 ),
               if (_flash)
@@ -706,8 +741,8 @@ class _StripPreviewPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.clipRRect(RRect.fromRectAndRadius(
-        Offset.zero & size, const Radius.circular(4)));
+    canvas.clipRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
     canvas.scale(size.width / StripLayout.width);
     paintStrip(canvas, frame: frame, date: date, fontFamily: fontFamily);
     canvas.restore();

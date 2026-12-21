@@ -77,7 +77,8 @@ void main() {
     final cells = StripLayout.cells;
     expect(cells, hasLength(4));
     for (var i = 0; i < 4; i++) {
-      expect(cells[i].width / cells[i].height, closeTo(StripLayout.cellAspect, 1e-9));
+      expect(cells[i].width / cells[i].height,
+          closeTo(StripLayout.cellAspect, 1e-9));
       expect(cells[i].left, greaterThanOrEqualTo(0));
       expect(cells[i].right, lessThanOrEqualTo(1200));
       if (i > 0) expect(cells[i].top, greaterThan(cells[i - 1].bottom));
@@ -103,10 +104,10 @@ void main() {
 
   test('가로 원본: 양 끝 띠는 잘려 나가고 칸은 가운데로 꽉 찬다', () async {
     // 1600x900 원본, 왼쪽 150px만 초록. 4:3 칸이면 왼쪽 200px이 잘리므로 초록이 안 보여야 한다.
-    final shot = await _shot(1600, 900, _red,
-        band: const Rect.fromLTWH(0, 0, 150, 900));
-    final png = await composeStrip(
-        [shot, shot, shot, shot], XmasFrame.snowWhite, date);
+    final shot =
+        await _shot(1600, 900, _red, band: const Rect.fromLTWH(0, 0, 150, 900));
+    final png =
+        await composeStrip([shot, shot, shot, shot], XmasFrame.snowWhite, date);
     final d = await _decode(png);
     for (final c in StripLayout.cells) {
       expect(_close(d.at(c.left + 4, c.center.dy), _red), isTrue,
@@ -118,10 +119,10 @@ void main() {
   });
 
   test('세로 원본: 위 띠는 잘려 나간다', () async {
-    final shot = await _shot(900, 1600, _red,
-        band: const Rect.fromLTWH(0, 0, 900, 300));
-    final png = await composeStrip(
-        [shot, shot, shot, shot], XmasFrame.snowNight, date);
+    final shot =
+        await _shot(900, 1600, _red, band: const Rect.fromLTWH(0, 0, 900, 300));
+    final png =
+        await composeStrip([shot, shot, shot, shot], XmasFrame.snowNight, date);
     final d = await _decode(png);
     final c = StripLayout.cells[1];
     expect(_close(d.at(c.center.dx, c.top + 4), _red), isTrue);
@@ -133,8 +134,8 @@ void main() {
     final shot = await _shot(400, 300, _red,
         band: const Rect.fromLTWH(200, 0, 200, 300), bandColor: _blue);
     final shots = [shot, shot, shot, shot];
-    final plain = await _decode(
-        await composeStrip(shots, XmasFrame.santaRed, date));
+    final plain =
+        await _decode(await composeStrip(shots, XmasFrame.santaRed, date));
     final mirrored = await _decode(
         await composeStrip(shots, XmasFrame.santaRed, date, mirror: true));
     final c = StripLayout.cells[2];
@@ -149,9 +150,10 @@ void main() {
 
   // 눈으로 확인할 PNG. XMAS_PREVIEW_DIR가 있을 때만 쓴다.
   final outDir = Platform.environment['XMAS_PREVIEW_DIR'];
-  test('프레임 3종 미리보기 PNG 저장', skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null,
-      () async {
-    final font = await rootBundle.load('assets/google_fonts/NotoSansKR-Bold.ttf');
+  test('프레임 3종 미리보기 PNG 저장',
+      skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null, () async {
+    final font =
+        await rootBundle.load('assets/google_fonts/NotoSansKR-Bold.ttf');
     await (FontLoader('XmasPreviewFont')..addFont(Future.value(font))).load();
     // 사람이 서 있는 듯한 원본 대신 색 그라데이션 칸 네 개(가로·세로 섞어서).
     Future<ui.Image> grad(int w, int h, Color a, Color b) async {
@@ -161,9 +163,10 @@ void main() {
       canvas.drawRect(
           rect,
           Paint()
-            ..shader = ui.Gradient.linear(
-                rect.topLeft, rect.bottomRight, [a, b]));
-      canvas.drawCircle(rect.center, h / 4, Paint()..color = const Color(0xCCFFFFFF));
+            ..shader =
+                ui.Gradient.linear(rect.topLeft, rect.bottomRight, [a, b]));
+      canvas.drawCircle(
+          rect.center, h / 4, Paint()..color = const Color(0xCCFFFFFF));
       final p = recorder.endRecording();
       final img = await p.toImage(w, h);
       p.dispose();
@@ -177,7 +180,8 @@ void main() {
       await grad(900, 1200, const Color(0xFFCFC3E8), const Color(0xFF6C7FA8)),
     ];
     for (final f in XmasFrame.values) {
-      final png = await composeStrip(shots, f, date, fontFamily: 'XmasPreviewFont');
+      final png =
+          await composeStrip(shots, f, date, fontFamily: 'XmasPreviewFont');
       File('$outDir/${f.name}.png').writeAsBytesSync(png);
     }
   });

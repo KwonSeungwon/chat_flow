@@ -9,6 +9,7 @@ Future<bool> saveStripPng(Uint8List bytes, String fileName) async {
     ..setAttribute('download', fileName)
     ..click();
   // 내려받기가 시작될 시간을 두고 놓아준다(iOS Safari는 바로 놓으면 실패한다).
-  Future.delayed(const Duration(seconds: 30), () => html.Url.revokeObjectUrl(url));
+  Future.delayed(
+      const Duration(seconds: 30), () => html.Url.revokeObjectUrl(url));
   return true;
 }

@@ -23,7 +23,9 @@ void paintBackdrop(Canvas canvas, XmasFrame frame) {
           Offset(rnd.nextDouble() * StripLayout.width,
               rnd.nextDouble() * StripLayout.height),
           2 + rnd.nextDouble() * 4,
-          Paint()..color = Color.fromRGBO(255, 255, 255, 0.25 + rnd.nextDouble() * 0.5),
+          Paint()
+            ..color =
+                Color.fromRGBO(255, 255, 255, 0.25 + rnd.nextDouble() * 0.5),
         );
       }
       for (var i = 0; i < 46; i++) {
@@ -136,8 +138,12 @@ void _leaf(Canvas canvas, double angle) {
   const w = 44.0;
   // 위쪽 가장자리의 가시 점(밑동 → 끝). 아래쪽은 뒤집어서 되돌아온다.
   const edge = [
-    Offset(0.12, -0.30), Offset(0.24, -0.52), Offset(0.36, -0.32),
-    Offset(0.50, -0.54), Offset(0.62, -0.32), Offset(0.76, -0.46),
+    Offset(0.12, -0.30),
+    Offset(0.24, -0.52),
+    Offset(0.36, -0.32),
+    Offset(0.50, -0.54),
+    Offset(0.62, -0.32),
+    Offset(0.76, -0.46),
     Offset(0.88, -0.22),
   ];
   final path = Path()..moveTo(0, 0);
@@ -166,7 +172,10 @@ void _leaf(Canvas canvas, double angle) {
 /// 위쪽에 늘어진 전구 줄 두 굽이.
 void _stringLights(Canvas canvas) {
   const colors = [
-    Color(0xFFFFD36B), Color(0xFFFF6B6B), Color(0xFF7BE0A0), Color(0xFF7FB4FF),
+    Color(0xFFFFD36B),
+    Color(0xFFFF6B6B),
+    Color(0xFF7BE0A0),
+    Color(0xFF7FB4FF),
   ];
   final swags = [
     (const Offset(-20, 24), const Offset(300, 118), const Offset(600, 24)),
@@ -260,8 +269,11 @@ void _ornaments(Canvas canvas) {
         ..shader = ui.Gradient.radial(
           center + Offset(-r * 0.35, -r * 0.4),
           r * 1.4,
-          [Color.lerp(color, const Color(0xFFFFFFFF), 0.35)!, color,
-            Color.lerp(color, const Color(0xFF000000), 0.3)!],
+          [
+            Color.lerp(color, const Color(0xFFFFFFFF), 0.35)!,
+            color,
+            Color.lerp(color, const Color(0xFF000000), 0.3)!
+          ],
           const [0, 0.55, 1],
         ),
     );

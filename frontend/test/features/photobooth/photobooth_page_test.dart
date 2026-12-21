@@ -26,12 +26,14 @@ class FakeCamera implements BoothCamera {
   bool disposed = false;
   int calls = 0;
   Completer<Uint8List>? hold;
+  Completer<void>? initHold;
 
   @override
   bool get capturesMirrored => mirrored;
 
   @override
   Future<void> initialize() async {
+    if (initHold != null) await initHold!.future;
     if (initError != null) throw initError!;
     initialized = true;
   }
@@ -127,12 +129,13 @@ void main() {
           cameras.add(c);
           return c;
         }),
-        stripComposerProvider.overrideWithValue(
-            (shots, frame, date, {required bool mirror}) async {
+        stripComposerProvider.overrideWithValue((shots, frame, date,
+            {required bool mirror}) async {
           composed.add(_ComposeCall(List.of(shots), frame, date, mirror));
           return Uint8List.fromList(_png);
         }),
-        photoboothNowProvider.overrideWithValue(() => DateTime(2026, 12, 25, 20, 5, 9)),
+        photoboothNowProvider
+            .overrideWithValue(() => DateTime(2026, 12, 25, 20, 5, 9)),
       ],
       child: MaterialApp(
         theme: theme ?? AppTheme.light,
@@ -211,8 +214,7 @@ void main() {
     expect(cameras.single.calls, 4);
   });
 
-  testWidgets('웹처럼 찍힌 사진이 이미 거울이면 저장본을 다시 뒤집지 않는다',
-      (tester) async {
+  testWidgets('웹처럼 찍힌 사진이 이미 거울이면 저장본을 다시 뒤집지 않는다', (tester) async {
     makeCamera = () => FakeCamera(mirrored: true);
     await pump(tester);
     await startCapture(tester);
@@ -270,6 +272,43 @@ void main() {
     // 남은 타이머가 있으면 테스트 프레임워크가 실패시킨다.
     await tester.pump(const Duration(seconds: 10));
     expect(cameras.single.calls, 0);
+  });
+
+  testWidgets('앱이 백그라운드로 가면 촬영을 멈추고 카메라를 끈 뒤, 돌아오면 다시 켠다', (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await oneShot(tester);
+    expect(cameras.single.calls, 1);
+    await tester.pump(const Duration(milliseconds: 1500));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(cameras.single.disposed, isTrue);
+    await tester.pump(const Duration(seconds: 10));
+    expect(cameras.single.calls, 1, reason: '백그라운드에서 찍지 않는다');
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+    expect(cameras, hasLength(2));
+    expect(cameras.last.initialized, isTrue);
+    expect(find.text('1 / ${PhotoboothPage.shotCount}'), findsOneWidget,
+        reason: '찍어 둔 컷은 남는다');
+  });
+
+  testWidgets('카메라를 켜는 도중에 떠나도 카메라를 정리한다', (tester) async {
+    makeCamera = () => FakeCamera()..initHold = Completer<void>();
+    await pump(tester);
+    await startCapture(tester);
+    await tester.pumpWidget(const SizedBox());
+    cameras.single.initHold!.complete();
+    await tester.pump();
+    expect(cameras.single.disposed, isTrue);
   });
 
   testWidgets('찍는 도중(takePicture 대기)에 떠나도 늦게 온 사진으로 상태를 건드리지 않는다',
@@ -351,7 +390,8 @@ void main() {
   });
 
   for (final dark in [false, true]) {
-    testWidgets('폰 세로(390x664, ${dark ? '다크' : '라이트'})에서 넘치지 않고 결과 스트립이 한 화면에 보인다',
+    testWidgets(
+        '폰 세로(390x664, ${dark ? '다크' : '라이트'})에서 넘치지 않고 결과 스트립이 한 화면에 보인다',
         (tester) async {
       // iPhone Safari 주소창·툴바를 뺀 정도의 높이.
       await pump(tester,

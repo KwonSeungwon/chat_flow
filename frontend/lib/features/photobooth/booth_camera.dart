@@ -52,16 +52,21 @@ class PluginBoothCamera implements BoothCamera {
     if (kIsWeb) return SizedBox.expand(child: controller.buildPreview());
     // Android: CameraPreview가 세로 비율로 돌려 주므로 그 비율 그대로 상자에 cover로 맞춘다.
     final size = controller.value.previewSize ?? const Size(1280, 720);
-    return ClipRect(
-      child: FittedBox(
-        fit: BoxFit.cover,
-        child: SizedBox(
-          width: size.shortestSide,
-          height: size.longestSide,
-          child: CameraPreview(controller),
+    return Builder(builder: (context) {
+      // 폰을 눕히면 CameraPreview도 가로 비율이 되므로 상자도 같이 돌린다.
+      final portrait =
+          MediaQuery.orientationOf(context) == Orientation.portrait;
+      return ClipRect(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: portrait ? size.shortestSide : size.longestSide,
+            height: portrait ? size.longestSide : size.shortestSide,
+            child: CameraPreview(controller),
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   @override
@@ -88,7 +93,8 @@ typedef StripComposer = Future<Uint8List> Function(
 final stripComposerProvider =
     Provider<StripComposer>((ref) => composeStripFromBytes);
 
-final photoboothNowProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+final photoboothNowProvider =
+    Provider<DateTime Function()>((ref) => DateTime.now);
 
 /// 인코딩된 사진 네 장을 디코드해 합성한다. 큰 원본은 폭 1600으로 줄여 디코드한다.
 Future<Uint8List> composeStripFromBytes(

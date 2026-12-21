@@ -105,8 +105,8 @@ Future<Uint8List> composeStrip(
     throw ArgumentError.value(shots.length, 'shots', '사진은 네 장이어야 합니다');
   }
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(
-      recorder, const Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height));
+  final canvas = Canvas(recorder,
+      const Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height));
   paintStrip(canvas,
       frame: frame,
       date: date,
@@ -180,12 +180,15 @@ void paintStrip(
 void _paintCaption(
     Canvas canvas, XmasFrame frame, DateTime date, String? fontFamily) {
   final top = StripLayout.captionTop;
-  final title = _line('Merry Christmas', frame.ink, 104, FontWeight.w700,
-      fontFamily, letterSpacing: -2);
-  final dateLine = _line(stripDateLabel(date), frame.subInk, 42,
-      FontWeight.w500, fontFamily, letterSpacing: 4);
+  final title = _line(
+      'Merry Christmas', frame.ink, 104, FontWeight.w700, fontFamily,
+      letterSpacing: -2);
+  final dateLine = _line(
+      stripDateLabel(date), frame.subInk, 42, FontWeight.w500, fontFamily,
+      letterSpacing: 4);
   final brand = _line('gossiplog', frame.subInk.withValues(alpha: 0.8), 30,
-      FontWeight.w500, fontFamily, letterSpacing: 1);
+      FontWeight.w500, fontFamily,
+      letterSpacing: 1);
 
   const cx = StripLayout.width / 2;
   final titleY = top + 30;
@@ -196,7 +199,9 @@ void _paintCaption(
   canvas.drawParagraph(brand,
       Offset(cx - brand.maxIntrinsicWidth / 2, dateY + dateLine.height + 4));
 
-  paintCaptionAccents(canvas, frame,
+  paintCaptionAccents(
+      canvas,
+      frame,
       Rect.fromLTWH(cx - title.maxIntrinsicWidth / 2, titleY,
           title.maxIntrinsicWidth, title.height));
 }
