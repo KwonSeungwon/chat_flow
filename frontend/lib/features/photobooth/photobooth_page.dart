@@ -1,0 +1,715 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'booth_camera.dart';
+import 'strip_composer.dart';
+import 'strip_saver.dart';
+
+enum _Stage { frame, capture, result }
+
+enum _Cam { loading, ready, unavailable }
+
+/// 크리스마스 네컷: 프레임 고르기 → 네 장 연속 촬영 → 결과 저장.
+class PhotoboothPage extends ConsumerStatefulWidget {
+  const PhotoboothPage({super.key});
+
+  static const countdownSeconds = 3;
+  static const shotCount = 4;
+
+  @override
+  ConsumerState<PhotoboothPage> createState() => _PhotoboothPageState();
+}
+
+class _PhotoboothPageState extends ConsumerState<PhotoboothPage> {
+  _Stage _stage = _Stage.frame;
+  XmasFrame _frame = XmasFrame.snowNight;
+
+  BoothCamera? _camera;
+  _Cam _cam = _Cam.loading;
+  final List<Uint8List> _shots = [];
+  bool _running = false;
+  int? _count;
+  bool _flash = false;
+  bool _shotFailed = false;
+  bool _composing = false;
+  String? _notice;
+  Timer? _tick;
+  Timer? _flashTimer;
+  bool _disposed = false;
+
+  Uint8List? _strip;
+  DateTime? _takenAt;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _stopTimers();
+    _releaseCamera();
+    super.dispose();
+  }
+
+  void _stopTimers() {
+    _tick?.cancel();
+    _tick = null;
+    _flashTimer?.cancel();
+    _flashTimer = null;
+  }
+
+  void _releaseCamera() {
+    final cam = _camera;
+    _camera = null;
+    cam?.dispose();
+  }
+
+  // ── 촬영 흐름
+
+  void _startCapture() {
+    _stopTimers();
+    setState(() {
+      _stage = _Stage.capture;
+      _shots.clear();
+      _strip = null;
+      _running = false;
+      _count = null;
+      _shotFailed = false;
+      _notice = null;
+    });
+    _openCamera();
+  }
+
+  Future<void> _openCamera() async {
+    _releaseCamera();
+    final cam = ref.read(boothCameraFactoryProvider)();
+    _camera = cam;
+    setState(() => _cam = _Cam.loading);
+    try {
+      await cam.initialize();
+      if (_disposed || _camera != cam) {
+        await cam.dispose();
+        return;
+      }
+      setState(() => _cam = _Cam.ready);
+    } catch (_) {
+      await cam.dispose();
+      if (_disposed || _camera != cam) return;
+      _camera = null;
+      setState(() => _cam = _Cam.unavailable);
+    }
+  }
+
+  /// 셔터. 남은 컷을 카운트다운으로 이어서 찍는다(실패한 컷부터 다시).
+  void _startRun() {
+    if (_running || _cam != _Cam.ready) return;
+    setState(() {
+      _running = true;
+      _shotFailed = false;
+      _notice = null;
+    });
+    _countdown();
+  }
+
+  void _countdown() {
+    setState(() => _count = PhotoboothPage.countdownSeconds);
+    _tick = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (_count! > 1) {
+        setState(() => _count = _count! - 1);
+      } else {
+        t.cancel();
+        _tick = null;
+        setState(() => _count = null);
+        _snap();
+      }
+    });
+  }
+
+  Future<void> _snap() async {
+    final cam = _camera;
+    if (cam == null) return;
+    Uint8List bytes;
+    try {
+      bytes = await cam.takePicture();
+    } catch (_) {
+      if (_disposed || _camera != cam) return;
+      setState(() {
+        _running = false;
+        _shotFailed = true;
+      });
+      return;
+    }
+    if (_disposed || _camera != cam) return;
+    setState(() {
+      _shots.add(bytes);
+      _flash = true;
+    });
+    _flashTimer?.cancel();
+    _flashTimer = Timer(const Duration(milliseconds: 180), () {
+      _flashTimer = null;
+      if (mounted) setState(() => _flash = false);
+    });
+    if (_shots.length < PhotoboothPage.shotCount) {
+      _countdown();
+    } else {
+      setState(() => _running = false);
+      _compose(List.of(_shots), mirror: !cam.capturesMirrored);
+    }
+  }
+
+  Future<void> _compose(List<Uint8List> shots, {required bool mirror}) async {
+    final takenAt = ref.read(photoboothNowProvider)();
+    setState(() {
+      _composing = true;
+      _notice = null;
+    });
+    try {
+      final png = await ref.read(stripComposerProvider)(shots, _frame, takenAt,
+          mirror: mirror);
+      if (_disposed) return;
+      _stopTimers();
+      _releaseCamera();
+      setState(() {
+        _composing = false;
+        _flash = false;
+        _strip = png;
+        _takenAt = takenAt;
+        _stage = _Stage.result;
+      });
+    } catch (_) {
+      if (_disposed) return;
+      setState(() {
+        _composing = false;
+        _shots.clear();
+        _notice = '네컷을 만들지 못했어요. 다시 찍어 주세요.';
+      });
+    }
+  }
+
+  Future<void> _pickPhotos() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: true,
+      withData: true,
+    );
+    if (_disposed || result == null) return;
+    final bytes = [
+      for (final f in result.files)
+        if (f.bytes != null) f.bytes!,
+    ];
+    if (bytes.length != PhotoboothPage.shotCount) {
+      setState(() => _notice =
+          '사진을 4장 골라 주세요. 지금 ${bytes.length}장을 골랐어요.');
+      return;
+    }
+    await _compose(bytes, mirror: false);
+  }
+
+  Future<void> _save() async {
+    final png = _strip;
+    if (png == null || _saving) return;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final ok = await saveStripPng(png, _fileName(_takenAt ?? DateTime.now()));
+      if (ok) {
+        messenger.showSnackBar(const SnackBar(content: Text('저장했어요')));
+      }
+    } catch (_) {
+      messenger.showSnackBar(
+          const SnackBar(content: Text('저장하지 못했어요. 다시 눌러 주세요.')));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  static String _fileName(DateTime t) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return 'christmas-4cut-${t.year}${two(t.month)}${two(t.day)}'
+        '-${two(t.hour)}${two(t.minute)}${two(t.second)}.png';
+  }
+
+  // ── 화면
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (_stage) {
+      _Stage.frame => _framePicker(context),
+      _Stage.capture => _captureView(context),
+      _Stage.result => _resultView(context),
+    };
+  }
+
+  Widget _framePicker(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fontFamily = Theme.of(context).textTheme.titleLarge?.fontFamily;
+    final now = ref.read(photoboothNowProvider)();
+    return Scaffold(
+      appBar: AppBar(title: const Text('크리스마스 네컷')),
+      body: SafeArea(
+        child: LayoutBuilder(builder: (context, c) {
+          final stripHeight = math.min(360.0, c.maxHeight * 0.5);
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('프레임을 골라요',
+                        style: TextStyle(
+                            color: scheme.onSurface,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4)),
+                    const SizedBox(height: 6),
+                    Text('셔터를 한 번 누르면 3초마다 한 장씩, 네 장을 이어서 찍어요.',
+                        style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 14,
+                            height: 1.4)),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      height: stripHeight + 34,
+                      child: Row(
+                        children: [
+                          for (final f in XmasFrame.values) ...[
+                            if (f != XmasFrame.values.first)
+                              const SizedBox(width: 12),
+                            Expanded(
+                              child: _FrameOption(
+                                frame: f,
+                                selected: f == _frame,
+                                date: now,
+                                fontFamily: fontFamily,
+                                onTap: () => setState(() => _frame = f),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton.icon(
+                      onPressed: _startCapture,
+                      icon: const Icon(Icons.photo_camera_front_rounded),
+                      label: const Text('촬영 시작'),
+                      style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52)),
+                    ),
+                    const SizedBox(height: 12),
+                    Text('사진은 이 기기 안에서만 만들어지고 서버에 올라가지 않아요.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _captureView(BuildContext context) {
+    final f = _frame;
+    return Scaffold(
+      backgroundColor: f.background,
+      appBar: AppBar(
+        title: const Text('크리스마스 네컷'),
+        backgroundColor: Colors.transparent,
+        foregroundColor: f.ink,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(builder: (context, c) {
+          final previewWidth = math.max(
+              120.0,
+              math.min(math.min(c.maxWidth - 32, 560.0),
+                  (c.maxHeight - 230) * 4 / 3));
+          return Center(
+            child: SizedBox(
+              width: previewWidth,
+              child: Column(
+                children: [
+                  const SizedBox(height: 4),
+                  _progress(f),
+                  const SizedBox(height: 14),
+                  _previewBox(f, previewWidth),
+                  const SizedBox(height: 12),
+                  Expanded(child: _status(f)),
+                  if (_cam == _Cam.ready) _shutter(f),
+                  const SizedBox(height: 16),
+                ],
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _progress(XmasFrame f) {
+    final mirrorThumb = !(_camera?.capturesMirrored ?? true);
+    return Row(
+      children: [
+        for (var i = 0; i < PhotoboothPage.shotCount; i++) ...[
+          Container(
+            width: 40,
+            height: 30,
+            margin: const EdgeInsets.only(right: 6),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: f.placeholder,
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(
+                color: f.ink.withValues(
+                    alpha: i == _shots.length && _running ? 1 : 0.35),
+                width: i == _shots.length && _running ? 2.5 : 1.5,
+              ),
+            ),
+            child: i < _shots.length
+                ? Transform.flip(
+                    flipX: mirrorThumb,
+                    child: Image.memory(_shots[i],
+                        fit: BoxFit.cover, gaplessPlayback: true))
+                : null,
+          ),
+        ],
+        const Spacer(),
+        Text('${_shots.length} / ${PhotoboothPage.shotCount}',
+            style: TextStyle(
+                color: f.ink,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()])),
+      ],
+    );
+  }
+
+  Widget _previewBox(XmasFrame f, double width) {
+    final cam = _camera;
+    Widget inner;
+    if (_cam == _Cam.ready && cam != null) {
+      inner = cam.buildPreview();
+    } else if (_cam == _Cam.loading) {
+      inner = Center(child: CircularProgressIndicator(color: f.ink));
+    } else {
+      inner = _unavailable(f);
+    }
+    return SizedBox(
+      width: width,
+      height: width * 3 / 4,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: f.cellLine, width: 3),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(13),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: f.placeholder),
+              inner,
+              if (_count != null)
+                Center(
+                  child: Text('$_count',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 112,
+                        fontWeight: FontWeight.w800,
+                        height: 1,
+                        shadows: [Shadow(blurRadius: 18, color: Colors.black45)],
+                      )),
+                ),
+              if (_flash)
+                const ColoredBox(
+                    key: Key('photobooth-flash'), color: Colors.white),
+              if (_composing)
+                ColoredBox(
+                  color: f.background.withValues(alpha: 0.85),
+                  child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      CircularProgressIndicator(color: f.ink),
+                      const SizedBox(height: 12),
+                      Text('네컷을 만드는 중',
+                          style: TextStyle(color: f.ink, fontSize: 14)),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _unavailable(XmasFrame f) {
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.no_photography_rounded, color: f.ink, size: 30),
+          const SizedBox(height: 8),
+          Text('카메라를 쓸 수 없어요',
+              style: TextStyle(
+                  color: f.ink, fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Flexible(
+            child: Text(
+              '설정에서 카메라를 허용하면 바로 찍을 수 있어요. 갖고 있는 사진 4장으로 만들어도 돼요.',
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.fade,
+              style: TextStyle(color: f.subInk, fontSize: 13, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _status(XmasFrame f) {
+    final textStyle = TextStyle(color: f.ink, fontSize: 14, height: 1.4);
+    final children = <Widget>[];
+    if (_cam == _Cam.unavailable) {
+      children.addAll([
+        FilledButton.icon(
+          onPressed: _composing ? null : _pickPhotos,
+          icon: const Icon(Icons.photo_library_rounded),
+          label: const Text('사진 4장 고르기'),
+          style: FilledButton.styleFrom(
+            backgroundColor: f.ink,
+            foregroundColor: f.background,
+            minimumSize: const Size.fromHeight(48),
+          ),
+        ),
+        TextButton(
+          onPressed: _composing ? null : _openCamera,
+          style: TextButton.styleFrom(foregroundColor: f.ink),
+          child: const Text('카메라 다시 켜기'),
+        ),
+      ]);
+    } else if (_shotFailed) {
+      children.addAll([
+        Text('${_shots.length + 1}번째 컷을 못 찍었어요.',
+            textAlign: TextAlign.center, style: textStyle),
+        TextButton(
+          onPressed: _startRun,
+          style: TextButton.styleFrom(foregroundColor: f.ink),
+          child: const Text('이 컷 다시 찍기'),
+        ),
+      ]);
+    } else if (_running) {
+      children.add(Text('${_shots.length + 1}번째 컷',
+          textAlign: TextAlign.center,
+          style: textStyle.copyWith(fontWeight: FontWeight.w700)));
+    } else if (_cam == _Cam.ready && !_composing) {
+      children.add(Text('둘이 화면 안에 들어오면 셔터를 눌러요.',
+          textAlign: TextAlign.center, style: textStyle));
+    }
+    if (_notice != null) {
+      children.add(Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(_notice!,
+            textAlign: TextAlign.center,
+            style: textStyle.copyWith(fontWeight: FontWeight.w700)),
+      ));
+    }
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _shutter(XmasFrame f) {
+    final enabled = !_running && !_composing;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '셔터',
+      child: GestureDetector(
+        key: const Key('photobooth-shutter'),
+        onTap: enabled ? _startRun : null,
+        child: AnimatedOpacity(
+          opacity: enabled ? 1 : 0.4,
+          duration: const Duration(milliseconds: 150),
+          child: Container(
+            width: 76,
+            height: 76,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: f.ink, width: 4),
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: f.ink),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _resultView(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('크리스마스 네컷')),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: 1 / 3,
+                    child: DecoratedBox(
+                      key: const Key('photobooth-result'),
+                      decoration: BoxDecoration(
+                        boxShadow: [
+                          BoxShadow(
+                              color: scheme.shadow.withValues(alpha: 0.18),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6)),
+                        ],
+                      ),
+                      child: Image.memory(_strip!, fit: BoxFit.contain),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _startCapture,
+                        icon: const Icon(Icons.replay_rounded),
+                        label: const Text('다시 찍기'),
+                        style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(50)),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _saving ? null : _save,
+                        icon: const Icon(Icons.download_rounded),
+                        label: const Text('저장'),
+                        style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(50)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FrameOption extends StatelessWidget {
+  const _FrameOption({
+    required this.frame,
+    required this.selected,
+    required this.date,
+    required this.fontFamily,
+    required this.onTap,
+  });
+
+  final XmasFrame frame;
+  final bool selected;
+  final DateTime date;
+  final String? fontFamily;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: frame.label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1 / 3,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: selected ? scheme.primary : Colors.transparent,
+                        width: 2.5,
+                      ),
+                    ),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _StripPreviewPainter(frame, date, fontFamily),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(frame.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? scheme.primary : scheme.onSurface,
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                )),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StripPreviewPainter extends CustomPainter {
+  _StripPreviewPainter(this.frame, this.date, this.fontFamily);
+
+  final XmasFrame frame;
+  final DateTime date;
+  final String? fontFamily;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(
+        Offset.zero & size, const Radius.circular(4)));
+    canvas.scale(size.width / StripLayout.width);
+    paintStrip(canvas, frame: frame, date: date, fontFamily: fontFamily);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_StripPreviewPainter old) =>
+      old.frame != frame || old.date != date || old.fontFamily != fontFamily;
+}

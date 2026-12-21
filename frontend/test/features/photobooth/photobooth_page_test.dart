@@ -1,0 +1,382 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gossiplog/core/theme/app_theme.dart';
+import 'package:gossiplog/features/photobooth/booth_camera.dart';
+import 'package:gossiplog/features/photobooth/photobooth_page.dart';
+import 'package:gossiplog/features/photobooth/strip_composer.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+
+final _png = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA'
+    'hKmMIQAAAABJRU5ErkJggg==');
+
+class FakeCamera implements BoothCamera {
+  FakeCamera({this.initError, this.failOn = const {}, this.mirrored = false});
+
+  final Object? initError;
+  final Set<int> failOn; // 몇 번째 takePicture 호출(1부터)을 실패시킬지
+  final bool mirrored;
+  bool initialized = false;
+  bool disposed = false;
+  int calls = 0;
+  Completer<Uint8List>? hold;
+
+  @override
+  bool get capturesMirrored => mirrored;
+
+  @override
+  Future<void> initialize() async {
+    if (initError != null) throw initError!;
+    initialized = true;
+  }
+
+  @override
+  Widget buildPreview() =>
+      const ColoredBox(key: Key('fake-preview'), color: Colors.teal);
+
+  @override
+  Future<Uint8List> takePicture() async {
+    calls++;
+    if (hold != null) return hold!.future;
+    if (failOn.contains(calls)) throw StateError('shot failed');
+    return Uint8List.fromList(_png);
+  }
+
+  @override
+  Future<void> dispose() async => disposed = true;
+}
+
+class _ComposeCall {
+  final List<Uint8List> shots;
+  final XmasFrame frame;
+  final DateTime date;
+  final bool mirror;
+  _ComposeCall(this.shots, this.frame, this.date, this.mirror);
+}
+
+class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
+  int pickCount = 4;
+  String? savedName;
+  Uint8List? savedBytes;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 30,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async =>
+      FilePickerResult([
+        for (var i = 0; i < pickCount; i++)
+          PlatformFile(name: 'p$i.png', size: _png.length, bytes: _png),
+      ]);
+
+  @override
+  Future<String?> saveFile({
+    String? dialogTitle,
+    String? fileName,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Uint8List? bytes,
+    bool lockParentWindow = false,
+  }) async {
+    savedName = fileName;
+    savedBytes = bytes;
+    return '/storage/$fileName';
+  }
+}
+
+void main() {
+  late List<FakeCamera> cameras;
+  late List<_ComposeCall> composed;
+  late _FakePicker picker;
+  late FakeCamera Function() makeCamera;
+
+  setUp(() {
+    cameras = [];
+    composed = [];
+    picker = _FakePicker();
+    FilePicker.platform = picker;
+    makeCamera = FakeCamera.new;
+  });
+
+  Future<void> pump(WidgetTester tester,
+      {Size size = const Size(390, 844), ThemeData? theme}) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        boothCameraFactoryProvider.overrideWithValue(() {
+          final c = makeCamera();
+          cameras.add(c);
+          return c;
+        }),
+        stripComposerProvider.overrideWithValue(
+            (shots, frame, date, {required bool mirror}) async {
+          composed.add(_ComposeCall(List.of(shots), frame, date, mirror));
+          return Uint8List.fromList(_png);
+        }),
+        photoboothNowProvider.overrideWithValue(() => DateTime(2026, 12, 25, 20, 5, 9)),
+      ],
+      child: MaterialApp(
+        theme: theme ?? AppTheme.light,
+        home: const PhotoboothPage(),
+      ),
+    ));
+    await tester.pump();
+  }
+
+  Future<void> startCapture(WidgetTester tester) async {
+    await tester.tap(find.text('촬영 시작'));
+    await tester.pump();
+    await tester.pump();
+  }
+
+  final shutter = find.byKey(const Key('photobooth-shutter'));
+
+  /// 카운트다운 3초 + 플래시 한 컷.
+  Future<void> oneShot(WidgetTester tester) async {
+    for (var i = 0; i < PhotoboothPage.countdownSeconds; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.pump(); // takePicture 완료
+    await tester.pump(const Duration(milliseconds: 300)); // 플래시 끝
+  }
+
+  testWidgets('프레임 3종이 보이고 고른 프레임으로 합성한다', (tester) async {
+    await pump(tester);
+    for (final f in XmasFrame.values) {
+      expect(find.text(f.label), findsOneWidget);
+    }
+    await tester.tap(find.text('산타 레드'));
+    await tester.pump();
+    await startCapture(tester);
+    expect(cameras.single.initialized, isTrue);
+    expect(find.byKey(const Key('fake-preview')), findsOneWidget);
+
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+    expect(composed, hasLength(1));
+    expect(composed.single.frame, XmasFrame.santaRed);
+    expect(composed.single.shots, hasLength(4));
+    expect(composed.single.date, DateTime(2026, 12, 25, 20, 5, 9));
+    expect(find.text('저장'), findsOneWidget);
+    expect(find.text('다시 찍기'), findsOneWidget);
+    // 결과 화면에선 카메라를 끈다.
+    expect(cameras.single.disposed, isTrue);
+  });
+
+  testWidgets('셔터 한 번에 3초 카운트다운을 네 번 이어서 찍는다', (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    expect(find.text('3'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('2'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('1'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(cameras.single.calls, 1);
+    // 찍는 순간 흰 플래시
+    expect(find.byKey(const Key('photobooth-flash')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('photobooth-flash')), findsNothing);
+    // 다음 컷 카운트다운이 셔터 없이 이어진다.
+    expect(find.text('3'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await oneShot(tester);
+    }
+    expect(cameras.single.calls, 4);
+  });
+
+  testWidgets('웹처럼 찍힌 사진이 이미 거울이면 저장본을 다시 뒤집지 않는다',
+      (tester) async {
+    makeCamera = () => FakeCamera(mirrored: true);
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    expect(composed.single.mirror, isFalse);
+  });
+
+  testWidgets('Android처럼 원본이 거울이 아니면 저장본을 뒤집는다', (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    expect(composed.single.mirror, isTrue);
+  });
+
+  testWidgets('한 컷이 실패하면 빈 칸으로 합성하지 않고 그 컷을 다시 찍는다', (tester) async {
+    makeCamera = () => FakeCamera(failOn: {2});
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    await oneShot(tester);
+    await oneShot(tester); // 2번째 실패
+    expect(find.text('2번째 컷을 못 찍었어요.'), findsOneWidget);
+    expect(composed, isEmpty);
+    // 실패한 뒤에는 카운트다운이 멈춘다.
+    await tester.pump(const Duration(seconds: 5));
+    expect(cameras.single.calls, 2);
+
+    await tester.tap(find.text('이 컷 다시 찍기'));
+    await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+    expect(cameras.single.calls, 5);
+    expect(composed.single.shots, hasLength(4));
+    expect(find.text('저장'), findsOneWidget);
+  });
+
+  testWidgets('카운트다운 중에 화면을 떠나면 타이머와 카메라를 정리한다', (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pumpWidget(const SizedBox());
+    expect(cameras.single.disposed, isTrue);
+    // 남은 타이머가 있으면 테스트 프레임워크가 실패시킨다.
+    await tester.pump(const Duration(seconds: 10));
+    expect(cameras.single.calls, 0);
+  });
+
+  testWidgets('찍는 도중(takePicture 대기)에 떠나도 늦게 온 사진으로 상태를 건드리지 않는다',
+      (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    final cam = cameras.single..hold = Completer<Uint8List>();
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(cam.calls, 1);
+    await tester.pumpWidget(const SizedBox());
+    expect(cam.disposed, isTrue);
+    cam.hold!.complete(Uint8List.fromList(_png));
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+    expect(composed, isEmpty);
+  });
+
+  testWidgets('카메라를 못 쓰면 안내 후 사진 4장 고르기로 같은 합성을 한다', (tester) async {
+    makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
+    await pump(tester);
+    await startCapture(tester);
+    expect(find.text('카메라를 쓸 수 없어요'), findsOneWidget);
+    expect(shutter, findsNothing);
+
+    picker.pickCount = 3;
+    await tester.tap(find.text('사진 4장 고르기'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('사진을 4장 골라 주세요. 지금 3장을 골랐어요.'), findsOneWidget);
+    expect(composed, isEmpty);
+
+    picker.pickCount = 4;
+    await tester.tap(find.text('사진 4장 고르기'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(composed.single.shots, hasLength(4));
+    expect(composed.single.mirror, isFalse); // 고른 사진은 원래 방향 그대로
+    expect(find.text('저장'), findsOneWidget);
+  });
+
+  testWidgets('저장은 PNG 바이트를 파일로 내보낸다(Android 경로)', (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+    await tester.tap(find.text('저장'));
+    await tester.pump();
+    await tester.pump();
+    expect(picker.savedBytes, isNotNull);
+    expect(picker.savedName, 'christmas-4cut-20261225-200509.png');
+    expect(find.text('저장했어요'), findsOneWidget);
+  });
+
+  testWidgets('다시 찍기는 카메라를 새로 켜고 네 장을 처음부터 찍는다', (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+    await tester.tap(find.text('다시 찍기'));
+    await tester.pump();
+    await tester.pump();
+    expect(cameras, hasLength(2));
+    expect(cameras.last.initialized, isTrue);
+    expect(shutter, findsOneWidget);
+    expect(find.text('0 / 4'), findsOneWidget);
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets('폰 세로(390x664, ${dark ? '다크' : '라이트'})에서 넘치지 않고 결과 스트립이 한 화면에 보인다',
+        (tester) async {
+      // iPhone Safari 주소창·툴바를 뺀 정도의 높이.
+      await pump(tester,
+          size: const Size(390, 664),
+          theme: dark ? AppTheme.dark : AppTheme.light);
+      expect(tester.takeException(), isNull);
+      await startCapture(tester);
+      expect(tester.takeException(), isNull);
+      final preview = tester.getRect(find.byKey(const Key('fake-preview')));
+      expect(preview.width / preview.height, closeTo(4 / 3, 0.01));
+      expect(preview.width, greaterThan(300));
+      expect(tester.getRect(shutter).bottom, lessThanOrEqualTo(664));
+
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await oneShot(tester);
+      }
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final strip = tester.getRect(find.byKey(const Key('photobooth-result')));
+      expect(strip.top, greaterThanOrEqualTo(0));
+      expect(strip.bottom, lessThanOrEqualTo(664));
+      expect(strip.height / strip.width, closeTo(3, 0.05));
+      expect(tester.getRect(find.text('저장')).bottom, lessThanOrEqualTo(664));
+    });
+  }
+}
