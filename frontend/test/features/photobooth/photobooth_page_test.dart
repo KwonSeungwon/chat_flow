@@ -85,11 +85,14 @@ class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
     bool withReadStream = false,
     bool lockParentWindow = false,
     bool readSequential = false,
-  }) async =>
-      FilePickerResult([
-        for (var i = 0; i < pickCount; i++)
-          PlatformFile(name: 'p$i.png', size: _png.length, bytes: _png),
-      ]);
+  }) async {
+    final files = [
+      for (var i = 0; i < pickCount; i++)
+        PlatformFile(name: 'p$i.png', size: 1, bytes: Uint8List.fromList([i])),
+    ];
+    // file_picker 웹은 readSequential이 아니면 읽기가 끝난 순서로 돌려준다(고른 순서와 다를 수 있다).
+    return FilePickerResult(readSequential ? files : files.reversed.toList());
+  }
 
   @override
   Future<String?> saveFile({
@@ -358,6 +361,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(composed.single.shots, hasLength(4));
+    // 고른 순서대로 1~4번 칸에 들어간다.
+    expect(composed.single.shots.map((b) => b.single), [0, 1, 2, 3]);
     expect(composed.single.mirror, isFalse); // 고른 사진은 원래 방향 그대로
     expect(find.text('저장'), findsOneWidget);
   });
