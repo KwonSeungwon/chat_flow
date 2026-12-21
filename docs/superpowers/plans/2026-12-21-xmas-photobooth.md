@@ -72,10 +72,14 @@
 - → 확인: 1024x1366, 1366x1024, 800x1280, 1280x800, 390x664, 390x844에서 넘침 없음·좌우 배치 테스트.
 
 ### Task 9: 마무리
-- [ ] 설계 문서 범위·외부 의존 갱신, 전체 테스트·analyze·web/apk 빌드, 화면 캡처, reviewer 검토.
+- [x] 설계 문서 범위·외부 의존 갱신, 전체 테스트·analyze·web/apk 빌드, 화면 캡처, reviewer 검토.
 
 ## 진행 메모
 
 - Task 1~3 완료(483cbd0, 3e05b53, c457f5e). camera 0.12.0+2(camera_web 0.3.6, camerax 0.7.2) — 0.12.1+는 Flutter 3.44 필요.
 - 칸은 4:3 가로(둘이 나란히). 웹은 camera_web이 미리보기·사진을 모두 뒤집어 주고, Android는 사진을 원래 방향으로 줘서 합성 때 뒤집는다(`capturesMirrored`).
 - 다음: Task 4. 실기기 확인 필요 — iPhone Safari 카메라·저장, Android 전면 미리보기 반전 여부.
+- v2(2026-12-21, `feature/photobooth-v2`): Task 5~9 완료. 필터 da7a3dc, 눈 148ca84, 스티커 a3154d6, 얼굴 자동 배치 039a623, 태블릿 09ec2c8, 문서·넓은 결과 246c134, 리뷰 반영 2850461, 문턱 크기 테스트 1c80fc7. 테스트 161개(포토부스) / 전체 858개 통과, web·apk release 빌드 성공.
+- APK 73.6MB → 101.7MB(ML Kit 번들 모델 3개 ABI, +28MB). 줄이려면 Play 서비스 비번들 모델(`play-services-mlkit-face-detection`)로 바꾸는 방법이 있다(미적용).
+- Chrome(가짜 웹캠 + 실제 인물 사진)에서 MediaPipe 인식·CSS 필터·스티커 자동 배치·저장 PNG까지 확인. 실기기 확인 필요: iPad/iPhone Safari에서 video에 건 SVG 필터가 보이는지와 MediaPipe wasm 속도, 갤럭시탭 가로(자연 방향 가로)에서 미리보기·저장 구도, Android ML Kit 인식 좌표(EXIF 회전).
+- 다음: push·develop 머지·배포는 이번 범위 밖(사용자 지시: push하지 않음).
