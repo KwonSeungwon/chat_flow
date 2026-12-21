@@ -144,6 +144,54 @@ void main() {
     expect(_close(mirrored.at(left.dx, left.dy), _blue), isTrue);
   });
 
+  group('하단 문구', () {
+    test('비었거나 공백뿐이면 기본 문구', () {
+      expect(normalizeCaption(''), defaultCaption);
+      expect(normalizeCaption('   '), defaultCaption);
+      expect(defaultCaption, 'Merry Christmas');
+    });
+
+    test('앞뒤 공백을 지우고 글자(grapheme) 기준으로 상한에서 자른다', () {
+      expect(normalizeCaption('  우리의 첫 크리스마스 '), '우리의 첫 크리스마스');
+      final family = '👨‍👩‍👧' * (captionMaxChars + 5);
+      final cut = normalizeCaption(family);
+      expect(cut, '👨‍👩‍👧' * captionMaxChars, reason: '이모지 묶음을 쪼개지 않는다');
+      expect(normalizeCaption('가' * 40), '가' * captionMaxChars);
+    });
+
+    test('짧은 문구는 기본 크기, 긴 문구는 줄여서 프레임 폭 안에 넣는다', () async {
+      // 실제 합성과 같은 한글 글꼴로 잰다.
+      final font =
+          await rootBundle.load('assets/google_fonts/NotoSansKR-Bold.ttf');
+      await (FontLoader('CaptionTestFont')..addFont(Future.value(font))).load();
+      const ff = 'CaptionTestFont';
+      expect(
+          captionFontSize(defaultCaption, fontFamily: ff), captionBaseFontSize,
+          reason: '기본 문구는 지금까지와 같은 크기');
+      final long = 'W' * captionMaxChars;
+      final size = captionFontSize(long, fontFamily: ff);
+      expect(size, lessThan(captionBaseFontSize));
+      expect(captionWidth(long, size, fontFamily: ff),
+          lessThanOrEqualTo(StripLayout.captionMaxWidth));
+      final hangul = '메' * captionMaxChars;
+      expect(
+          captionWidth(hangul, captionFontSize(hangul, fontFamily: ff),
+              fontFamily: ff),
+          lessThanOrEqualTo(StripLayout.captionMaxWidth));
+    });
+
+    test('문구를 넣어 합성해도 1200x3600, 문구가 다르면 결과가 달라진다', () async {
+      final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+      final a = await composeStrip(shots, XmasFrame.snowWhite, date);
+      final b = await composeStrip(shots, XmasFrame.snowWhite, date,
+          caption: '우리의 첫 크리스마스 WWWWWWWWW');
+      final d = await _decode(b);
+      expect(d.width, 1200);
+      expect(d.height, 3600);
+      expect(a, isNot(b));
+    });
+  });
+
   test('날짜 문구는 YYYY.MM.DD', () {
     expect(stripDateLabel(DateTime(2026, 12, 5)), '2026.12.05');
   });
@@ -183,6 +231,9 @@ void main() {
       final png =
           await composeStrip(shots, f, date, fontFamily: 'XmasPreviewFont');
       File('$outDir/${f.name}.png').writeAsBytesSync(png);
+      final long = await composeStrip(shots, f, date,
+          fontFamily: 'XmasPreviewFont', caption: '우리 둘의 첫 크리스마스 이브 기념사진');
+      File('$outDir/${f.name}-caption.png').writeAsBytesSync(long);
     }
   });
 }

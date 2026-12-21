@@ -136,7 +136,7 @@ final boothCameraFactoryProvider =
 
 typedef StripComposer = Future<Uint8List> Function(
     List<Uint8List> shots, XmasFrame frame, DateTime date,
-    {required bool mirror});
+    {required bool mirror, required String caption});
 
 final stripComposerProvider =
     Provider<StripComposer>((ref) => composeStripFromBytes);
@@ -147,7 +147,7 @@ final photoboothNowProvider =
 /// 인코딩된 사진 네 장을 디코드해 합성한다. 큰 원본은 폭 1600으로 줄여 디코드한다.
 Future<Uint8List> composeStripFromBytes(
     List<Uint8List> shots, XmasFrame frame, DateTime date,
-    {required bool mirror}) async {
+    {required bool mirror, required String caption}) async {
   final images = <ui.Image>[];
   try {
     for (final bytes in shots) {
@@ -157,7 +157,7 @@ Future<Uint8List> composeStripFromBytes(
       codec.dispose();
     }
     return await composeStrip(images, frame, date,
-        mirror: mirror, fontFamily: await _stripFont());
+        mirror: mirror, fontFamily: await _stripFont(), caption: caption);
   } finally {
     for (final i in images) {
       i.dispose();

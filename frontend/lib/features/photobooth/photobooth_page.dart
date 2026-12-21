@@ -56,6 +56,11 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   int _composeGen = 0;
   bool _recomposing = false;
 
+  // 하단 문구. 프레임 고르기와 결과 화면이 같은 입력값을 쓴다.
+  final _captionCtl = TextEditingController();
+  Timer? _captionDebounce;
+  String get _caption => normalizeCaption(_captionCtl.text);
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +94,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _disposed = true;
     _stopTimers();
     _releaseCamera();
+    _captionDebounce?.cancel();
+    _captionCtl.dispose();
     super.dispose();
   }
 
@@ -212,7 +219,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     });
     try {
       final png = await ref.read(stripComposerProvider)(shots, _frame, takenAt,
-          mirror: mirror);
+          mirror: mirror, caption: _caption);
       if (_disposed || gen != _composeGen) return;
       _stopTimers();
       _releaseCamera();
@@ -247,7 +254,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     try {
       final png = await ref.read(stripComposerProvider)(
           _sources, frame, takenAt,
-          mirror: _sourcesMirror);
+          mirror: _sourcesMirror, caption: _caption);
       if (_disposed || gen != _composeGen) return;
       setState(() {
         _strip = png;
@@ -263,6 +270,21 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       messenger.showSnackBar(
           const SnackBar(content: Text('프레임을 바꾸지 못했어요. 다시 골라 주세요.')));
     }
+  }
+
+  /// 결과 화면에서 문구를 고치면 입력이 멈춘 뒤 한 번 다시 합성한다.
+  void _onResultCaptionChanged(String _) {
+    _captionDebounce?.cancel();
+    _captionDebounce = Timer(const Duration(milliseconds: 600), () {
+      _captionDebounce = null;
+      if (!_disposed) _recompose();
+    });
+  }
+
+  void _onResultCaptionSubmitted(String _) {
+    _captionDebounce?.cancel();
+    _captionDebounce = null;
+    _recompose();
   }
 
   void _changeResultFrame(XmasFrame f) {
@@ -371,6 +393,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                                 selected: f == _frame,
                                 date: now,
                                 fontFamily: fontFamily,
+                                caption: _caption,
                                 onTap: () => setState(() => _frame = f),
                               ),
                             ),
@@ -378,7 +401,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
+                    _captionField(onChanged: (_) => setState(() {})),
+                    const SizedBox(height: 16),
                     FilledButton.icon(
                       onPressed: _startCapture,
                       icon: const Icon(Icons.photo_camera_front_rounded),
@@ -397,6 +422,29 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             ),
           );
         }),
+      ),
+    );
+  }
+
+  /// 하단 문구 입력칸. 글자는 16px 이상(iOS Safari가 작은 입력칸을 확대한다).
+  Widget _captionField({
+    required ValueChanged<String> onChanged,
+    ValueChanged<String>? onSubmitted,
+  }) {
+    return TextField(
+      key: const Key('photobooth-caption'),
+      controller: _captionCtl,
+      maxLength: captionMaxChars,
+      textInputAction: TextInputAction.done,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: const TextStyle(fontSize: 16),
+      decoration: const InputDecoration(
+        labelText: '아래 문구',
+        hintText: defaultCaption,
+        helperText: '비워 두면 Merry Christmas로 들어가요.',
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        isDense: true,
       ),
     );
   }
@@ -725,6 +773,16 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
+                child: _captionField(
+                  onChanged: _onResultCaptionChanged,
+                  onSubmitted: _onResultCaptionSubmitted,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
                 child: Row(
                   children: [
                     for (final f in XmasFrame.values) ...[
@@ -783,6 +841,7 @@ class _FrameOption extends StatelessWidget {
     required this.selected,
     required this.date,
     required this.fontFamily,
+    required this.caption,
     required this.onTap,
   });
 
@@ -790,6 +849,7 @@ class _FrameOption extends StatelessWidget {
   final bool selected;
   final DateTime date;
   final String? fontFamily;
+  final String caption;
   final VoidCallback onTap;
 
   @override
@@ -821,7 +881,8 @@ class _FrameOption extends StatelessWidget {
                     aspectRatio: 1 / 3,
                     child: RepaintBoundary(
                       child: CustomPaint(
-                        painter: _StripPreviewPainter(frame, date, fontFamily),
+                        painter: _StripPreviewPainter(
+                            frame, date, fontFamily, caption),
                       ),
                     ),
                   ),
@@ -913,11 +974,12 @@ class _FrameSwatch extends StatelessWidget {
 }
 
 class _StripPreviewPainter extends CustomPainter {
-  _StripPreviewPainter(this.frame, this.date, this.fontFamily);
+  _StripPreviewPainter(this.frame, this.date, this.fontFamily, this.caption);
 
   final XmasFrame frame;
   final DateTime date;
   final String? fontFamily;
+  final String caption;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -925,11 +987,15 @@ class _StripPreviewPainter extends CustomPainter {
     canvas.clipRRect(
         RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
     canvas.scale(size.width / StripLayout.width);
-    paintStrip(canvas, frame: frame, date: date, fontFamily: fontFamily);
+    paintStrip(canvas,
+        frame: frame, date: date, fontFamily: fontFamily, caption: caption);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_StripPreviewPainter old) =>
-      old.frame != frame || old.date != date || old.fontFamily != fontFamily;
+      old.frame != frame ||
+      old.date != date ||
+      old.fontFamily != fontFamily ||
+      old.caption != caption;
 }

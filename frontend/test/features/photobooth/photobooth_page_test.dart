@@ -64,7 +64,8 @@ class _ComposeCall {
   final XmasFrame frame;
   final DateTime date;
   final bool mirror;
-  _ComposeCall(this.shots, this.frame, this.date, this.mirror);
+  final String caption;
+  _ComposeCall(this.shots, this.frame, this.date, this.mirror, this.caption);
 }
 
 class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
@@ -141,8 +142,9 @@ void main() {
           return c;
         }),
         stripComposerProvider.overrideWithValue((shots, frame, date,
-            {required bool mirror}) async {
-          composed.add(_ComposeCall(List.of(shots), frame, date, mirror));
+            {required bool mirror, required String caption}) async {
+          composed
+              .add(_ComposeCall(List.of(shots), frame, date, mirror, caption));
           final holds = composeHolds;
           if (holds != null) {
             final c = Completer<Uint8List>();
@@ -495,6 +497,56 @@ void main() {
     expect(shownStrip(tester), first);
     expect(find.text('프레임을 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
     expect(find.byKey(const Key('photobooth-recomposing')), findsNothing);
+  });
+
+  group('하단 문구', () {
+    final captionField = find.byKey(const Key('photobooth-caption'));
+
+    testWidgets('비워 두면 기본 문구로 합성한다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      expect(composed.single.caption, 'Merry Christmas');
+    });
+
+    testWidgets('프레임 고르기에서 바꾼 문구로 합성한다(입력 글자 16px 이상)', (tester) async {
+      await pump(tester);
+      expect(captionField, findsOneWidget);
+      final editable = tester.widget<EditableText>(find.descendant(
+          of: captionField, matching: find.byType(EditableText)));
+      expect(editable.style.fontSize, greaterThanOrEqualTo(16),
+          reason: 'iOS Safari가 16px 미만 입력칸을 확대한다');
+      await tester.enterText(captionField, '  우리의 첫 크리스마스 ');
+      await tester.pump();
+      await shootAll(tester);
+      expect(composed.single.caption, '우리의 첫 크리스마스');
+    });
+
+    testWidgets('글자 수 상한을 넘겨 입력할 수 없다', (tester) async {
+      await pump(tester);
+      await tester.enterText(captionField, '가' * 40);
+      await tester.pump();
+      final editable = tester.widget<EditableText>(find.descendant(
+          of: captionField, matching: find.byType(EditableText)));
+      expect(editable.controller.text, '가' * captionMaxChars);
+    });
+
+    testWidgets('결과 화면에서 문구를 고치면 같은 사진으로 다시 합성한다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      expect(captionField, findsOneWidget);
+      await tester.enterText(captionField, '눈사람 둘');
+      await tester.pump();
+      // 입력이 멈출 때까지 기다렸다가 한 번만 합성한다.
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(composed, hasLength(1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(composed, hasLength(2));
+      expect(composed.last.caption, '눈사람 둘');
+      expect(composed.last.shots, composed.first.shots);
+      expect(cameras, hasLength(1));
+      expect(shownStrip(tester).last, 2);
+    });
   });
 
   testWidgets('다시 찍기는 카메라를 새로 켜고 네 장을 처음부터 찍는다', (tester) async {
