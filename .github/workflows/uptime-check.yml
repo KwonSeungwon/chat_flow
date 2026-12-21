@@ -1,0 +1,29 @@
+# prod가 응답하지 않으면 실패해서 GitHub의 워크플로 실패 메일로 알린다.
+# 2026-12 Wi-Fi 카드 고장으로 10일 넘게 530이 방치된 뒤 추가했다.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: app.gossiplog.com responds
+        run: |
+          # 순간적인 끊김으로 울리지 않게 30초 간격으로 세 번까지 다시 본다.
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+              -A 'gossiplog-uptime-check/1.0' https://app.gossiplog.com/version.json || true)
+            echo "try $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 30
+          done
+          echo "::error::app.gossiplog.com is down (last HTTP $code)"
+          exit 1
