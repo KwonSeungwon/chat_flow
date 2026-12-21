@@ -68,6 +68,12 @@ class _ComposeCall {
 
 class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
   int pickCount = 4;
+  bool? lastWithData;
+  bool? lastWithReadStream;
+  int clearCount = 0;
+
+  /// i번째 파일 내용. 기본은 끝에 순번 바이트를 붙인 유효한 PNG(PNG는 IEND 뒤를 무시한다).
+  List<int> Function(int i) content = (i) => [..._png, i];
   String? savedName;
   Uint8List? savedBytes;
 
@@ -86,12 +92,27 @@ class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
     bool lockParentWindow = false,
     bool readSequential = false,
   }) async {
+    lastWithData = withData;
+    lastWithReadStream = withReadStream;
     final files = [
       for (var i = 0; i < pickCount; i++)
-        PlatformFile(name: 'p$i.png', size: 1, bytes: Uint8List.fromList([i])),
+        PlatformFile(
+          name: 'p$i.png',
+          size: content(i).length,
+          bytes: withData ? Uint8List.fromList(content(i)) : null,
+          readStream: withReadStream ? Stream.value(content(i)) : null,
+        ),
     ];
-    // file_picker 웹은 readSequential이 아니면 읽기가 끝난 순서로 돌려준다(고른 순서와 다를 수 있다).
-    return FilePickerResult(readSequential ? files : files.reversed.toList());
+    // file_picker 웹은 withData로 읽을 때 readSequential이 아니면 읽기가 끝난 순서로
+    // 돌려준다(고른 순서와 다를 수 있다). withReadStream은 고른 순서 그대로 돌려준다.
+    final outOfOrder = withData && !readSequential;
+    return FilePickerResult(outOfOrder ? files.reversed.toList() : files);
+  }
+
+  @override
+  Future<bool?> clearTemporaryFiles() async {
+    clearCount++;
+    return true;
   }
 
   @override
@@ -362,9 +383,56 @@ void main() {
     await tester.pump();
     expect(composed.single.shots, hasLength(4));
     // 고른 순서대로 1~4번 칸에 들어간다.
-    expect(composed.single.shots.map((b) => b.single), [0, 1, 2, 3]);
+    expect(composed.single.shots.map((b) => b.last), [0, 1, 2, 3]);
     expect(composed.single.mirror, isFalse); // 고른 사진은 원래 방향 그대로
     expect(find.text('저장'), findsOneWidget);
+  });
+
+  testWidgets('고른 파일은 메모리에 통째로 올리지 않고 스트림으로 읽은 뒤 임시 사본을 지운다',
+      (tester) async {
+    makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
+    await pump(tester);
+    await startCapture(tester);
+    await tester.tap(find.text('사진 4장 고르기'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(picker.lastWithData, isFalse);
+    expect(picker.lastWithReadStream, isTrue);
+    expect(composed.single.shots, hasLength(4));
+    expect(picker.clearCount, 1);
+  });
+
+  testWidgets('이미지가 아니거나 해상도가 거대한 파일은 디코드하지 않고 안내한다', (tester) async {
+    makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
+    await pump(tester);
+    await startCapture(tester);
+
+    // 세 번째 파일이 HEIC
+    picker.content = (i) => i == 2
+        ? [0, 0, 0, 0x18, ...ascii.encode('ftypheic'), 0, 0, 0, 0]
+        : [..._png, i];
+    await tester.tap(find.text('사진 4장 고르기'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('JPG·PNG·WebP·GIF 사진만 쓸 수 있어요.'), findsOneWidget);
+    expect(composed, isEmpty);
+    expect(picker.clearCount, 1);
+
+    // 헤더만 20000x20000인 작은 PNG(디코드 폭탄)
+    final bomb = Uint8List.fromList(_png);
+    bomb.buffer.asByteData()
+      ..setUint32(16, 20000)
+      ..setUint32(20, 20000);
+    picker.content = (i) => bomb;
+    await tester.tap(find.text('사진 4장 고르기'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('해상도가 너무 큰 사진이에요. 5천만 화소 이하로 골라 주세요.'),
+        findsOneWidget);
+    expect(composed, isEmpty);
   });
 
   testWidgets('저장은 PNG 바이트를 파일로 내보낸다(Android 경로)', (tester) async {
