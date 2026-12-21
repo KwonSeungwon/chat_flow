@@ -268,19 +268,11 @@ void paintStrip(
             ..colorFilter = filter.colorFilter);
     }
     canvas.restore();
-    // 칸 위 꾸미기(눈, 스티커)는 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
-    final cellStickers = [
-      if (shot != null)
-        for (final s in stickers)
-          if (s.cell == i) s
-    ];
-    if (shot != null && (snowSeed != null || cellStickers.isNotEmpty)) {
+    // 칸 위 눈은 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
+    if (shot != null && snowSeed != null) {
       canvas.save();
       canvas.clipRRect(rrect);
-      if (snowSeed != null) paintCellSnow(canvas, cell, snowSeed, i);
-      for (final s in cellStickers) {
-        paintPlacedSticker(canvas, s, cell);
-      }
+      paintCellSnow(canvas, cell, snowSeed, i);
       canvas.restore();
     }
     canvas.drawRRect(
@@ -293,6 +285,20 @@ void paintStrip(
   }
 
   paintForeground(canvas, frame);
+  // 스티커는 칸 테두리·장식보다 위에 칸으로 잘라 그린다. 화면은 바탕 PNG 위에
+  // 스티커를 덮어 그리므로 저장본도 같은 순서여야 한다.
+  if (shots != null && stickers.isNotEmpty) {
+    for (var i = 0; i < 4; i++) {
+      final cell = StripLayout.cells[i];
+      canvas.save();
+      canvas.clipRRect(RRect.fromRectAndRadius(
+          cell, const Radius.circular(StripLayout.cellRadius)));
+      for (final s in stickers) {
+        if (s.cell == i) paintPlacedSticker(canvas, s, cell);
+      }
+      canvas.restore();
+    }
+  }
   _paintCaption(canvas, frame, date, fontFamily, normalizeCaption(caption));
 }
 

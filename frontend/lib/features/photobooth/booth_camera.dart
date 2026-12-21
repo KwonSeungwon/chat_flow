@@ -104,7 +104,7 @@ class PluginBoothCamera implements BoothCamera {
     // 웹: video 요소가 object-fit: cover로 상자를 채우고 전면 카메라는 플러그인이 뒤집는다.
     // 플랫폼 뷰라 ColorFiltered 대신 CSS 필터로 같은 색행렬을 입힌다.
     if (kIsWeb) {
-      applyWebPreviewFilter(filter);
+      applyWebPreviewFilter(filter, owner: this);
       return SizedBox.expand(child: controller.buildPreview());
     }
     final colorFilter = filter.colorFilter;
@@ -151,7 +151,7 @@ class PluginBoothCamera implements BoothCamera {
   Future<void> dispose() async {
     final controller = _controller;
     _controller = null;
-    if (kIsWeb) applyWebPreviewFilter(PhotoFilter.original);
+    if (kIsWeb) clearWebPreviewFilter(this);
     await controller?.dispose();
   }
 }

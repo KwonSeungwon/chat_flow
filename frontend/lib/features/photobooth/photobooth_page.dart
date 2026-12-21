@@ -354,6 +354,15 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     final style = _style;
     final baseStyle = style.withoutStickers();
     final captionText = _captionCtl.text;
+    if (style == _stripStyle && baseStyle == _baseStyle) {
+      // 화면·저장본과 같은 꾸미기로 돌아왔다. 세대만 올려 늦게 올 앞선 합성을 버린다.
+      setState(() {
+        _recomposing = false;
+        _stickersPending = false;
+        _stripCaptionText = captionText;
+      });
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     final composer = ref.read(stripComposerProvider);
     setState(() {
@@ -516,7 +525,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       }
     }
     final faces = failures == sources.length ? null : result;
-    if (identical(sources, _sources)) {
+    // 한 장이라도 실패(모델 받기 실패·시간 초과 등)했으면 다음에 다시 찾도록 기억하지 않는다.
+    if (failures == 0 && identical(sources, _sources)) {
       _faces = faces;
       _facesFor = sources;
     }
@@ -803,8 +813,57 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
               onChanged: (v) => setState(() => _snowPreview = v),
             ),
           );
-          if (isWideBooth(MediaQuery.sizeOf(context))) {
-            // 태블릿: 왼쪽에 큰 4:3 미리보기, 오른쪽에 진행 썸네일·필터·안내·셔터.
+          final wide = isWideBooth(MediaQuery.sizeOf(context));
+          if (wide && c.maxHeight > c.maxWidth) {
+            // 세로 태블릿: 옆에 두면 미리보기가 작아져서, 화면 폭 미리보기 아래에
+            // 진행 썸네일·필터(왼쪽)와 셔터(오른쪽)를 좌우로 놓는다.
+            final previewWidth = math.max(
+                160.0, math.min(c.maxWidth - 48, (c.maxHeight - 260) * 4 / 3));
+            final filtersStart = FilterPicker(
+              selected: _filter,
+              ink: f.ink,
+              subInk: f.subInk,
+              alignment: WrapAlignment.start,
+              onChanged: (v) => setState(() => _filter = v),
+              trailing: filters.trailing,
+            );
+            return Column(
+              children: [
+                const SizedBox(height: 12),
+                _previewBox(f, previewWidth),
+                const SizedBox(height: 20),
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        (c.maxWidth - previewWidth) / 2,
+                        0,
+                        (c.maxWidth - previewWidth) / 2,
+                        20),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _progress(f),
+                              const SizedBox(height: 16),
+                              filtersStart,
+                              const SizedBox(height: 8),
+                              Expanded(child: _status(f)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 32),
+                        if (_cam == _Cam.ready) _shutter(f),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+          if (wide) {
+            // 가로 태블릿: 왼쪽에 큰 4:3 미리보기, 오른쪽에 진행 썸네일·필터·안내·셔터.
             final panel = c.maxWidth >= 1100 ? 340.0 : 290.0;
             final previewWidth = math.max(160.0,
                 math.min(c.maxWidth - panel - 56, (c.maxHeight - 40) * 4 / 3));

@@ -704,6 +704,22 @@ void main() {
     expect(composed.last.frame, XmasFrame.snowWhite);
   });
 
+  testWidgets('합성 중에 원래 프레임으로 돌아가면 다시 합성하지 않고 늦게 온 결과도 버린다', (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    final first = shownStrip(tester);
+    composeHolds = [];
+    await tester.tap(find.text('산타 레드'));
+    await tester.pump();
+    await tester.tap(find.text('눈 오는 밤'));
+    await tester.pump();
+    expect(composeHolds, hasLength(1), reason: '화면과 같은 꾸미기라 합성할 것이 없다');
+    composeHolds!.single.complete(Uint8List.fromList([..._png, 55]));
+    await tester.pump();
+    expect(shownStrip(tester), first);
+    expect(find.byKey(const Key('photobooth-recomposing')), findsNothing);
+  });
+
   testWidgets('다시 합성이 실패하면 이전 결과를 남기고 알린다', (tester) async {
     await pump(tester);
     await shootAll(tester);
@@ -1165,6 +1181,21 @@ void main() {
       expect(composed.last.style.stickers, placed);
     });
 
+    testWidgets('스티커가 있어도 바뀐 것이 없으면 저장본을 다시 만들지 않는다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tester.tap(palette(StickerKind.star));
+      await tester.pump(debounce);
+      await tester.pump();
+      composeHolds = [];
+      await tester.tap(find.text('산타 레드'));
+      await tester.pump();
+      await tester.tap(find.text('눈 오는 밤'));
+      await tester.pump();
+      expect(composeHolds, hasLength(1));
+      expect(saveButton(tester).onPressed, isNotNull);
+    });
+
     testWidgets('스티커 합성이 실패하면 스티커를 저장본과 같은 상태로 되돌린다', (tester) async {
       await pump(tester);
       await shootAll(tester);
@@ -1250,6 +1281,26 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(finder.calls, 4, reason: '같은 사진은 다시 인식하지 않는다');
+      });
+
+      testWidgets('인식이 실패했으면 다음에 누를 때 다시 찾는다(모델 받기 실패 등)', (tester) async {
+        final finder = _FakeFaces((i) => i < 4 ? null : oneFaceOnEven(i));
+        await pump(tester, faces: finder);
+        await shootAll(tester);
+        await tester.tap(palette(StickerKind.star));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(debounce);
+        await tester.pump();
+        expect(
+            composed.last.style.stickers.single.center, const Offset(0.5, 0.5));
+        await tester.tap(palette(StickerKind.rudolphNose));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(debounce);
+        await tester.pump();
+        expect(finder.calls, 8);
+        expect(composed.last.style.stickers, hasLength(3));
       });
 
       testWidgets('얼굴을 못 찾거나 인식기가 실패하면 칸 가운데에 놓는다', (tester) async {
@@ -1355,15 +1406,20 @@ void main() {
           reason: '미리보기는 저장 칸과 같은 4:3');
       expect(shutterRect.bottom, lessThanOrEqualTo(size.height));
       expect(preview.right, lessThanOrEqualTo(size.width));
-      if (wide) {
+      final mono =
+          tester.getRect(find.byKey(const Key('photobooth-filter-mono')));
+      if (wide && size.width > size.height) {
         expect(shutterRect.left, greaterThanOrEqualTo(preview.right),
             reason: '$size: 셔터·설정은 미리보기 오른쪽');
         expect(preview.width, greaterThan(size.width * 0.45));
-        expect(
-            tester
-                .getRect(find.byKey(const Key('photobooth-filter-mono')))
-                .left,
-            greaterThanOrEqualTo(preview.right));
+        expect(mono.left, greaterThanOrEqualTo(preview.right));
+      } else if (wide) {
+        // 세로 태블릿: 화면 폭 미리보기, 그 아래 설정(왼쪽)과 셔터(오른쪽).
+        expect(preview.width, greaterThan(size.width * 0.85));
+        expect(shutterRect.top, greaterThanOrEqualTo(preview.bottom));
+        expect(mono.top, greaterThanOrEqualTo(preview.bottom));
+        expect(shutterRect.left, greaterThanOrEqualTo(mono.right),
+            reason: '$size: 설정 오른쪽에 셔터');
       } else {
         expect(shutterRect.top, greaterThanOrEqualTo(preview.bottom));
       }

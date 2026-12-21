@@ -100,6 +100,38 @@ void main() {
       expect(_isNoseRed(px.at(_inCell(2, 0.7, 0.6))), isFalse);
     });
 
+    test('스티커는 칸 위 장식(호랑가시)보다 위에 그린다(화면 오버레이와 같은 순서)', () async {
+      final c = StripLayout.cells[0];
+      final s = PlacedSticker(
+          id: 3,
+          kind: StickerKind.rudolphNose,
+          cell: 0,
+          center: Offset(40 / c.width, 40 / c.height),
+          width: 0.15);
+      // 산타 레드는 1컷 왼쪽 위 모서리에 호랑가시를 얹는다. 칸 안에서 잎이 보이는 점을 찾는다.
+      final plain =
+          await _decode(await composeStrip(shots, XmasFrame.santaRed, date));
+      final rrect = RRect.fromRectAndRadius(
+          c, const Radius.circular(StripLayout.cellRadius));
+      Offset? leaf;
+      for (var y = 10.0; y < 70 && leaf == null; y++) {
+        for (var x = 10.0; x < 70; x++) {
+          final p = Offset(c.left + x, c.top + y);
+          final v = plain.at(p);
+          if (rrect.deflate(6).contains(p) && v[1] > v[0] + 30) {
+            leaf = p;
+            break;
+          }
+        }
+      }
+      expect(leaf, isNotNull, reason: '칸 안에 호랑가시 잎이 있어야 이 테스트가 의미 있다');
+      final px = await _decode(
+          await composeStrip(shots, XmasFrame.santaRed, date, stickers: [s]));
+      final got = px.at(leaf!);
+      expect(got[1], lessThanOrEqualTo(got[0]),
+          reason: '잎($leaf)의 초록이 아니라 루돌프 코가 보여야 한다: $got');
+    });
+
     test('칸 가장자리에 걸친 스티커는 칸 밖으로 넘치지 않는다', () async {
       const edge = PlacedSticker(
           id: 2,
