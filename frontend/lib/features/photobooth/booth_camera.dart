@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
@@ -171,6 +172,10 @@ final stripSaverProvider = Provider<StripSaver>((ref) => saveStripPng);
 final photoboothNowProvider =
     Provider<DateTime Function()>((ref) => DateTime.now);
 
+/// 결과마다 하나씩 뽑는 꾸미기 시드(눈 배치). 테스트에서 고정한다.
+final photoboothSeedProvider =
+    Provider<int Function()>((ref) => () => math.Random().nextInt(1 << 31));
+
 /// 인코딩된 사진 네 장을 디코드해 합성한다. 디코드 전에 헤더로 형식과 해상도를
 /// 확인하고([checkPhoto]), 큰 원본은 긴 변을 [decodeMaxSide]로 줄여 디코드한다.
 Future<Uint8List> composeStripFromBytes(
@@ -191,7 +196,8 @@ Future<Uint8List> composeStripFromBytes(
         mirror: mirror,
         fontFamily: await _stripFont(),
         caption: style.caption,
-        filter: style.filter);
+        filter: style.filter,
+        snowSeed: style.snowSeed);
   } finally {
     for (final i in images) {
       i.dispose();

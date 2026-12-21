@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
 import 'package:gossiplog/features/photobooth/photo_filter.dart';
+import 'package:gossiplog/features/photobooth/snowfall.dart';
 import 'package:gossiplog/features/photobooth/photobooth_page.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 import 'package:gossiplog/features/photobooth/strip_share.dart';
@@ -184,6 +185,7 @@ void main() {
         }),
         photoboothNowProvider
             .overrideWithValue(() => DateTime(2026, 12, 25, 20, 5, 9)),
+        photoboothSeedProvider.overrideWithValue(() => 4242),
         if (saver != null) stripSaverProvider.overrideWithValue(saver),
       ],
       child: MaterialApp(
@@ -942,6 +944,57 @@ void main() {
       await tester.pump();
       expect(composed.last.style.filter, PhotoFilter.mono,
           reason: '선택이 겨울로 돌아가 있어 흑백을 다시 누르면 다시 합성한다');
+    });
+  });
+
+  group('눈송이', () {
+    final previewToggle = find.byKey(const Key('photobooth-snow-toggle'));
+    final stripToggle = find.byKey(const Key('photobooth-snow-strip'));
+
+    testWidgets('촬영 미리보기에 기본으로 눈이 내리고 끌 수 있다', (tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      expect(find.byType(SnowfallOverlay), findsOneWidget);
+      await tester.tap(previewToggle);
+      await tester.pump();
+      expect(find.byType(SnowfallOverlay), findsNothing);
+      await tester.tap(previewToggle);
+      await tester.pump();
+      expect(find.byType(SnowfallOverlay), findsOneWidget);
+    });
+
+    testWidgets('결과에도 눈을 뿌리고, 끄고 켜도 같은 시드로 다시 합성한다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      expect(composed.single.style.snowSeed, 4242);
+      await tester.tap(stripToggle);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.snowSeed, isNull);
+      expect(composed.last.shots, composed.first.shots);
+      await tester.tap(stripToggle);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.snowSeed, 4242);
+      // 다른 꾸미기를 바꿔도 시드는 그대로다.
+      await tester.tap(find.text('산타 레드'));
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.snowSeed, 4242);
+    });
+
+    testWidgets('미리보기 눈을 끄고 찍으면 결과에도 처음엔 눈이 없다', (tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      await tester.tap(previewToggle);
+      await tester.pump();
+      await tester.tap(shutter);
+      await tester.pump();
+      for (var i = 0; i < 4; i++) {
+        await oneShot(tester);
+      }
+      await tester.pump();
+      expect(composed.single.style.snowSeed, isNull);
     });
   });
 

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'frame_decor.dart';
 import 'photo_filter.dart';
+import 'snowfall.dart';
 
 /// 크리스마스 프레임 3종. 장식은 [paintStrip]이 캔버스에 직접 그린다.
 enum XmasFrame {
@@ -64,32 +65,26 @@ class StripStyle {
     this.frame = XmasFrame.snowNight,
     this.caption = defaultCaption,
     this.filter = PhotoFilter.original,
+    this.snowSeed,
   });
 
   final XmasFrame frame;
   final String caption;
   final PhotoFilter filter;
 
-  StripStyle copyWith({
-    XmasFrame? frame,
-    String? caption,
-    PhotoFilter? filter,
-  }) =>
-      StripStyle(
-        frame: frame ?? this.frame,
-        caption: caption ?? this.caption,
-        filter: filter ?? this.filter,
-      );
+  /// 칸 위에 뿌리는 눈의 시드. null이면 눈을 뿌리지 않는다.
+  final int? snowSeed;
 
   @override
   bool operator ==(Object other) =>
       other is StripStyle &&
       other.frame == frame &&
       other.caption == caption &&
-      other.filter == filter;
+      other.filter == filter &&
+      other.snowSeed == snowSeed;
 
   @override
-  int get hashCode => Object.hash(frame, caption, filter);
+  int get hashCode => Object.hash(frame, caption, filter, snowSeed);
 }
 
 /// 1200x3600 스트립 안의 칸 배치. 칸은 4:3 가로(둘이 나란히 서는 구도).
@@ -183,6 +178,7 @@ Future<Uint8List> composeStrip(
   String? fontFamily,
   String caption = defaultCaption,
   PhotoFilter filter = PhotoFilter.original,
+  int? snowSeed,
 }) async {
   if (shots.length != 4) {
     throw ArgumentError.value(shots.length, 'shots', '사진은 네 장이어야 합니다');
@@ -197,7 +193,8 @@ Future<Uint8List> composeStrip(
       mirror: mirror,
       fontFamily: fontFamily,
       caption: caption,
-      filter: filter);
+      filter: filter,
+      snowSeed: snowSeed);
   final picture = recorder.endRecording();
   final image = await picture.toImage(
       StripLayout.width.toInt(), StripLayout.height.toInt());
@@ -220,6 +217,7 @@ void paintStrip(
   String? fontFamily,
   String caption = defaultCaption,
   PhotoFilter filter = PhotoFilter.original,
+  int? snowSeed,
 }) {
   const full = Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height);
   canvas.drawRect(
@@ -256,6 +254,13 @@ void paintStrip(
             ..colorFilter = filter.colorFilter);
     }
     canvas.restore();
+    // 칸 위 꾸미기(눈)는 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
+    if (shot != null && snowSeed != null) {
+      canvas.save();
+      canvas.clipRRect(rrect);
+      paintCellSnow(canvas, cell, snowSeed, i);
+      canvas.restore();
+    }
     canvas.drawRRect(
       rrect,
       Paint()

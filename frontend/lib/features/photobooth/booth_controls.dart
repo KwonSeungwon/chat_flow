@@ -108,3 +108,71 @@ class _FilterOption extends StatelessWidget {
     );
   }
 }
+
+/// 눈 켜기/끄기. 필터 견본과 같은 크기의 원에 눈 아이콘.
+class SnowToggle extends StatelessWidget {
+  const SnowToggle({
+    super.key,
+    required this.on,
+    required this.label,
+    required this.semanticLabel,
+    required this.ink,
+    required this.subInk,
+    required this.onChanged,
+  });
+
+  final bool on;
+  final String label;
+  final String semanticLabel;
+  final Color ink;
+  final Color subInk;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      toggled: on,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: () => onChanged(!on),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: on ? ink : Colors.transparent,
+                  border: Border.all(
+                      color: on ? ink : ink.withValues(alpha: 0.35),
+                      width: on ? 2.5 : 1),
+                ),
+                child: Icon(Icons.ac_unit_rounded,
+                    size: 19,
+                    color: on
+                        ? ThemeData.estimateBrightnessForColor(ink) ==
+                                Brightness.dark
+                            ? Colors.white
+                            : const Color(0xFF17243F)
+                        : subInk),
+              ),
+              const SizedBox(height: 3),
+              Text(on ? '$label 켬' : '$label 끔',
+                  style: TextStyle(
+                      color: on ? ink : subInk,
+                      fontSize: 12.5,
+                      fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+                      height: 1.1)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

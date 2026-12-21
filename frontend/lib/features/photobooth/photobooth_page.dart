@@ -10,6 +10,7 @@ import 'booth_camera.dart';
 import 'booth_controls.dart';
 import 'photo_filter.dart';
 import 'photo_input.dart';
+import 'snowfall.dart';
 import 'strip_composer.dart';
 import 'strip_share.dart';
 
@@ -41,6 +42,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   _Stage _stage = _Stage.frame;
   XmasFrame _frame = XmasFrame.snowNight;
   PhotoFilter _filter = PhotoFilter.original;
+  // 미리보기에 눈 내리기 / 결과 칸에 눈 뿌리기. 결과의 눈 배치는 [_snowSeed]로 고정한다.
+  bool _snowPreview = true;
+  bool _snowOnStrip = true;
+  int _snowSeed = 0;
 
   BoothCamera? _camera;
   _Cam _cam = _Cam.loading;
@@ -80,8 +85,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Timer? _captionDebounce;
   String get _caption => normalizeCaption(_captionCtl.text);
 
-  StripStyle get _style =>
-      StripStyle(frame: _frame, caption: _caption, filter: _filter);
+  StripStyle get _style => StripStyle(
+        frame: _frame,
+        caption: _caption,
+        filter: _filter,
+        snowSeed: _snowOnStrip ? _snowSeed : null,
+      );
 
   @override
   void initState() {
@@ -144,6 +153,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _captionDebounce?.cancel();
     _captionDebounce = null;
     _composeGen++;
+    _snowSeed = ref.read(photoboothSeedProvider)();
     setState(() {
       _recomposing = false;
       _sources = const [];
@@ -260,6 +270,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Future<void> _compose(List<Uint8List> shots, {required bool mirror}) async {
     final takenAt = ref.read(photoboothNowProvider)();
     final gen = ++_composeGen;
+    // 결과의 눈은 처음엔 미리보기 설정을 따른다.
+    _snowOnStrip = _snowPreview;
     final style = _style;
     setState(() {
       _composing = true;
@@ -321,13 +333,16 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           ? '프레임을 바꾸지 못했어요. 다시 골라 주세요.'
           : style.filter != shown.filter
               ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
-              : '문구를 바꾸지 못했어요. 다시 입력해 주세요.';
+              : style.snowSeed != shown.snowSeed
+                  ? '눈을 바꾸지 못했어요. 다시 눌러 주세요.'
+                  : '문구를 바꾸지 못했어요. 다시 입력해 주세요.';
       _captionDebounce?.cancel();
       _captionDebounce = null;
       setState(() {
         _recomposing = false;
         _frame = shown.frame;
         _filter = shown.filter;
+        _snowOnStrip = shown.snowSeed != null;
         // 화면의 스트립과 입력칸이 어긋난 채 저장되지 않게 되돌린다.
         _captionCtl.text = _stripCaptionText;
       });
@@ -356,6 +371,11 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   void _changeResultFrame(XmasFrame f) {
     if (f == _frame) return;
     setState(() => _frame = f);
+    _recompose();
+  }
+
+  void _toggleStripSnow() {
+    setState(() => _snowOnStrip = !_snowOnStrip);
     _recompose();
   }
 
@@ -606,11 +626,26 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   const SizedBox(height: 14),
                   _previewBox(f, previewWidth),
                   const SizedBox(height: 8),
-                  FilterPicker(
-                    selected: _filter,
-                    ink: f.ink,
-                    subInk: f.subInk,
-                    onChanged: (v) => setState(() => _filter = v),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      FilterPicker(
+                        selected: _filter,
+                        ink: f.ink,
+                        subInk: f.subInk,
+                        onChanged: (v) => setState(() => _filter = v),
+                      ),
+                      const SizedBox(width: 6),
+                      SnowToggle(
+                        key: const Key('photobooth-snow-toggle'),
+                        on: _snowPreview,
+                        label: '눈',
+                        semanticLabel: '미리보기에 눈 내리기',
+                        ink: f.ink,
+                        subInk: f.subInk,
+                        onChanged: (v) => setState(() => _snowPreview = v),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Expanded(child: _status(f)),
@@ -691,6 +726,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             children: [
               ColoredBox(color: f.placeholder),
               inner,
+              if (_snowPreview && _cam == _Cam.ready) const SnowfallOverlay(),
               if (_count != null)
                 Center(
                   child: Text('$_count',
@@ -961,11 +997,26 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: FilterPicker(
-                selected: _filter,
-                ink: scheme.primary,
-                subInk: scheme.onSurfaceVariant,
-                onChanged: _changeResultFilter,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FilterPicker(
+                    selected: _filter,
+                    ink: scheme.primary,
+                    subInk: scheme.onSurfaceVariant,
+                    onChanged: _changeResultFilter,
+                  ),
+                  const SizedBox(width: 6),
+                  SnowToggle(
+                    key: const Key('photobooth-snow-strip'),
+                    on: _snowOnStrip,
+                    label: '눈',
+                    semanticLabel: '사진에 눈 뿌리기',
+                    ink: scheme.primary,
+                    subInk: scheme.onSurfaceVariant,
+                    onChanged: (_) => _toggleStripSnow(),
+                  ),
+                ],
               ),
             ),
             Padding(
