@@ -36,9 +36,32 @@
 | 서버 | 변경 없음. 사진은 업로드하지 않는다 |
 | APK | `camera` 패키지와 CAMERA 권한을 넣고 버전을 올려 다시 빌드 |
 
+## v2 범위 (2026-12-21 추가 요청: 필터·눈송이·얼굴 스티커·태블릿)
+
+크리스마스 톤은 그대로 둔다. 새 요소(필터 견본, 눈, 스티커)도 프레임 3종의 남색·산타 레드·눈 흰색·호랑가시 초록·전구 금색에서 색을 고르고, 모두 캔버스/벡터로 직접 그린다(이미지 에셋·새 폰트 없음).
+
+| 항목 | 결정 |
+| --- | --- |
+| 필터 | 원본·흑백·촛불(따뜻하게)·겨울(차갑게) 4종. 5x4 색행렬 하나를 미리보기와 합성이 같이 쓴다. 합성은 칸 사진에만 `ColorFilter.matrix`(프레임·눈·스티커에는 안 먹인다). 미리보기는 Android `ColorFiltered`, 웹은 카메라가 플랫폼 뷰(video)라 같은 행렬의 SVG `feColorMatrix`(color-interpolation-filters=sRGB)를 CSS filter로 입힌다. 정지 화면·썸네일도 같은 필터 |
+| 눈송이 | 미리보기에 64개 입자(원·결정)가 14초 주기로 끊김 없이 내린다. 기본 켬, 끌 수 있음, 움직임 줄이기 설정이면 멈춘 눈. 결과 칸에는 칸마다 34개를 시드로 뿌린다. 시드는 결과마다 하나 뽑아 고정해서 프레임·필터를 바꿔 다시 합성해도 배치가 같다. 결과의 눈은 처음엔 미리보기 설정을 따르고 결과 화면에서 끄고 켠다 |
+| 스티커 | 루돌프 코·산타 모자·사슴뿔·리본·별 5종. 칸 번호 + 칸 정규 좌표(0..1) + 칸 폭 대비 크기 + 회전으로 저장해 재합성해도 같은 자리. 저장 PNG에만 그려 넣고, 화면은 스티커 없는 바탕 PNG 위에 같은 페인터로 그려 손가락을 바로 따라간다. 손을 떼고 0.5초 뒤 저장본을 다시 만들고 그동안 저장을 잠근다. 조작은 끌기, 두 손가락 확대/회전, 모서리 손잡이(마우스·펜), 지우기. 칸 밖으로는 넘치지 않는다(칸으로 자름) |
+| 얼굴 자동 배치 | 스티커를 고르면 컷마다 얼굴을 찾아 얼굴 위치·크기에 맞춰 놓는다. 기기 안에서만 인식한다. 웹 MediaPipe Tasks Vision FaceDetector(BlazeFace short range, CPU), Android ML Kit(앱 번들 모델). 인식은 처음 스티커를 고를 때만 모델을 불러오고 결과마다 한 번만 한다. 미지원·실패·얼굴 없음이면 고른 칸 가운데에 놓는다. "얼굴에 맞추기"로 끌 수 있다. 브라우저 `FaceDetector` API는 Safari·대부분의 Chrome에서 기본으로 꺼져 있어 쓰지 않았다 |
+| 태블릿 | 짧은 변 600 이상이거나 폭 900 이상이면 좌우 배치. 촬영: 왼쪽 4:3 미리보기, 오른쪽 진행 썸네일·필터·눈·안내·셔터. 결과: 왼쪽 큰 스트립(바로 스티커를 만진다), 오른쪽 프레임·필터·스티커·문구·저장. 미리보기 상자는 늘 저장 칸과 같은 4:3이고 Android는 기기 방향(가로면 가로 비율)에 맞춰 cover로 맞춘다. 폰 결과 화면은 스트립 옆에 도구를 세로로 두고, 스티커는 칸 하나를 화면 폭으로 키운 편집 화면에서도 붙인다 |
+
+## 외부 의존
+
+| 대상 | 출처(고정) | 언제 | 비고 |
+| --- | --- | --- | --- |
+| MediaPipe Tasks Vision 스크립트 | `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs` (동적 `import()`) | 웹에서 스티커를 "얼굴에 맞추기"로 처음 붙일 때 | 1.x가 나와 있지만 API를 확인한 0.10.x 마지막 판(2026-04)으로 고정 |
+| MediaPipe wasm | 같은 경로 `/wasm/` (vision_wasm_internal.js·.wasm 약 11MB) | 위와 같음 | 브라우저 캐시 후 재사용 |
+| 얼굴 모델 | `https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite` (약 230KB) | 위와 같음 | |
+| Android ML Kit | `google_mlkit_face_detection` 0.14.0(+ `google_mlkit_commons` 0.12.0), 모델은 APK에 들어 있음 | 앱 안 | 네트워크 없음. APK가 73.6MB → 101.7MB(+28MB, 3개 ABI의 `libface_detector_v2_jni.so`). 0.15+는 Flutter 3.44 필요 |
+
+사진은 어느 경로에서도 밖으로 나가지 않는다(웹은 사진을 blob URL로 브라우저 안에서만 읽는다). prod nginx는 아직 CSP를 강제하지 않는다(frame-ancestors만). CSP를 켤 때는 `script-src`에 `https://cdn.jsdelivr.net`, `connect-src`에 `https://cdn.jsdelivr.net https://storage.googleapis.com`, wasm 실행을 위한 `'wasm-unsafe-eval'`이 필요하다. CDN 스크립트는 동적 import라 SRI를 걸 수 없다(버전 고정으로만 막는다).
+
 ## 비목표
 
-스티커 꾸미기, 필터, GIF, 채팅방 공유, 서버 보관, 원격 2인 합성.
+GIF, 채팅방 공유, 서버 보관, 원격 2인 합성.
 
 ## 실패 기준
 

@@ -1184,32 +1184,38 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Widget _resultWide(ColorScheme scheme) {
     return LayoutBuilder(builder: (context, c) {
       final panel = c.maxWidth >= 1100 ? 400.0 : 340.0;
-      return Row(
-        children: [
-          Expanded(
-            child: Padding(
+      // 스트립과 도구를 한 덩어리로 가운데에 모은다(가로 태블릿에서 사이가 벌어지지 않게).
+      final stripWidth =
+          math.min((c.maxHeight - 32) / 3, c.maxWidth - panel - 64);
+      return Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 12, 16),
-              child: Center(child: _stripView(scheme)),
+              child: SizedBox(width: stripWidth, child: _stripView(scheme)),
             ),
-          ),
-          SizedBox(
-            width: panel,
-            child: Column(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(12, 16, 24, 16),
-                    child: _tools(scheme, wide: true),
+            const SizedBox(width: 24),
+            SizedBox(
+              width: panel,
+              height: c.maxHeight,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(0, 16, 24, 16),
+                      child: _tools(scheme, wide: true),
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 24, 20),
-                  child: _resultActions(),
-                ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 0, 24, 20),
+                    child: _resultActions(),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     });
   }
