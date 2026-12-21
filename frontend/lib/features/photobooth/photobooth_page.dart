@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'booth_camera.dart';
+import 'photo_input.dart';
 import 'strip_composer.dart';
 import 'strip_share.dart';
 
@@ -348,23 +349,42 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   }
 
   Future<void> _pickPhotos() async {
+    // 바이트를 통째로 받지 않고 스트림으로 받아 한 장씩 상한까지만 읽는다.
     final result = await FilePicker.platform.pickFiles(
       type: FileType.image,
       allowMultiple: true,
-      withData: true,
-      // 웹은 이게 없으면 읽기가 끝난 순서로 돌려줘 칸 순서가 고른 순서와 달라진다.
-      readSequential: true,
+      withData: false,
+      withReadStream: true,
     );
     if (_disposed || result == null) return;
-    final bytes = [
-      for (final f in result.files)
-        if (f.bytes != null) f.bytes!,
-    ];
-    if (bytes.length != PhotoboothPage.shotCount) {
-      setState(() => _notice = '사진을 4장 골라 주세요. 지금 ${bytes.length}장을 골랐어요.');
+    if (result.files.length != PhotoboothPage.shotCount) {
+      _clearPickedCopies();
+      setState(
+          () => _notice = '사진을 4장 골라 주세요. 지금 ${result.files.length}장을 골랐어요.');
       return;
     }
+    final bytes = <Uint8List>[];
+    try {
+      for (final f in result.files) {
+        bytes.add(await readPickedPhoto(f));
+      }
+    } on PhotoRejected catch (e) {
+      if (!_disposed) setState(() => _notice = e.message);
+      return;
+    } catch (_) {
+      if (!_disposed) setState(() => _notice = '사진을 읽지 못했어요. 다시 골라 주세요.');
+      return;
+    } finally {
+      _clearPickedCopies();
+    }
+    if (_disposed) return;
     await _compose(bytes, mirror: false);
+  }
+
+  /// Android file_picker는 고른 사진을 앱 캐시에 복사해 둔다. 읽은 뒤 지운다.
+  void _clearPickedCopies() {
+    if (kIsWeb) return;
+    FilePicker.platform.clearTemporaryFiles().catchError((_) => null);
   }
 
   Future<void> _save() async {

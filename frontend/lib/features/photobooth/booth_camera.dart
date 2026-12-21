@@ -7,9 +7,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'photo_input.dart';
 import 'strip_composer.dart';
 import 'strip_saver.dart';
 import 'strip_share.dart';
+import 'temp_file.dart';
 
 /// 포토부스가 쓰는 카메라. 위젯 테스트에서는 가짜로 바꾼다.
 abstract class BoothCamera {
@@ -122,7 +124,12 @@ class PluginBoothCamera implements BoothCamera {
   @override
   Future<Uint8List> takePicture() async {
     final file = await _controller!.takePicture();
-    return file.readAsBytes();
+    try {
+      return await file.readAsBytes();
+    } finally {
+      // Android CameraX는 찍은 사진을 앱 캐시의 임시 JPEG로 넘기고 지우지 않는다.
+      if (!kIsWeb) await deleteTempFile(file.path);
+    }
   }
 
   @override
@@ -149,15 +156,19 @@ final stripSaverProvider = Provider<StripSaver>((ref) => saveStripPng);
 final photoboothNowProvider =
     Provider<DateTime Function()>((ref) => DateTime.now);
 
-/// 인코딩된 사진 네 장을 디코드해 합성한다. 큰 원본은 폭 1600으로 줄여 디코드한다.
+/// 인코딩된 사진 네 장을 디코드해 합성한다. 디코드 전에 헤더로 형식과 해상도를
+/// 확인하고([checkPhoto]), 큰 원본은 긴 변을 [decodeMaxSide]로 줄여 디코드한다.
 Future<Uint8List> composeStripFromBytes(
     List<Uint8List> shots, XmasFrame frame, DateTime date,
     {required bool mirror, required String caption}) async {
+  final targets = [for (final bytes in shots) decodeTarget(checkPhoto(bytes))];
   final images = <ui.Image>[];
   try {
-    for (final bytes in shots) {
-      final codec = await ui.instantiateImageCodec(bytes,
-          targetWidth: 1600, allowUpscaling: false);
+    for (var i = 0; i < shots.length; i++) {
+      final codec = await ui.instantiateImageCodec(shots[i],
+          targetWidth: targets[i].width,
+          targetHeight: targets[i].height,
+          allowUpscaling: false);
       images.add((await codec.getNextFrame()).image);
       codec.dispose();
     }
