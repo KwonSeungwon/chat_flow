@@ -328,8 +328,8 @@ void main() {
     expect(find.text('다시 찍기'), findsOneWidget);
     // 결과 화면에선 카메라를 끈다.
     expect(cameras.single.disposed, isTrue);
-    // 결과 화면에 배경지 7종이 모두 있고 첫 번째가 골라져 있다.
-    expect(BoothPattern.values, hasLength(7));
+    // 결과 화면에 배경지 10종이 모두 있고 첫 번째가 골라져 있다.
+    expect(BoothPattern.values, hasLength(10));
     for (final f in BoothPattern.values) {
       expect(frameThumb(f), findsOneWidget);
       expect(tester.getSemantics(frameThumb(f)),
@@ -1082,6 +1082,42 @@ void main() {
     expect(cameras, hasLength(1), reason: '카메라를 다시 켜지 않는다');
     expect(shownStrip(tester).last, 4);
     expect(find.text('사진 저장'), findsOneWidget);
+  });
+
+  testWidgets('그림 패턴 3종(눈사람·몽글 친구들·크레용 낙서)은 하트 뒤, 내 이미지 앞에 있고 고르면 다시 합성한다',
+      (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    final order = [
+      BoothPattern.hearts,
+      BoothPattern.snowman,
+      BoothPattern.mongle,
+      BoothPattern.crayon,
+    ].map((p) => tester.getRect(frameThumb(p))).toList()
+      ..add(
+          tester.getRect(find.byKey(const Key('photobooth-pattern-my-image'))));
+    for (var i = 1; i < order.length; i++) {
+      final a = order[i - 1], b = order[i];
+      expect(b.top > a.top + 1 || (b.top - a.top).abs() < 1 && b.left > a.left,
+          isTrue,
+          reason: '$i번째 타일이 앞 타일 다음 자리');
+    }
+    var n = composed.length;
+    for (final p in [
+      BoothPattern.snowman,
+      BoothPattern.mongle,
+      BoothPattern.crayon
+    ]) {
+      await tapFrame(tester, p);
+      await tester.pump();
+      await tester.pump();
+      expect(composed, hasLength(++n), reason: p.label);
+      expect(composed.last.pattern, p);
+      expect(composed.last.shots, composed.first.shots);
+      expect(tester.getSemantics(frameThumb(p)), isSemantics(isSelected: true));
+      expect(find.text(p.label), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('배경지를 빠르게 바꾸면 마지막 선택만 화면에 남고, 합성 중에는 표시와 저장 잠금', (tester) async {
@@ -2472,6 +2508,23 @@ void main() {
       await tester.pump();
       expect(tester.getRect(mineFrame).right, lessThanOrEqualTo(size.width),
           reason: '$size: 내 이미지 배경지');
+      // 배경지 타일 11개: 서로 겹치지 않고, 누르기 쉬운 크기, 3줄 이내.
+      final tiles = [
+        for (final p in BoothPattern.values) tester.getRect(frameThumb(p)),
+        tester.getRect(mineFrame),
+      ];
+      final rows = <int>{};
+      for (var i = 0; i < tiles.length; i++) {
+        final t = tiles[i];
+        expect(t.width, greaterThanOrEqualTo(48), reason: '$size 타일 $i 폭');
+        expect(t.height, greaterThanOrEqualTo(40), reason: '$size 타일 $i 높이');
+        rows.add(t.top.round());
+        for (var j = 0; j < i; j++) {
+          expect(t.overlaps(tiles[j]), isFalse,
+              reason: '$size 타일 $i·$j 겹침');
+        }
+      }
+      expect(rows.length, lessThanOrEqualTo(3), reason: '$size 배경지 줄 수');
       // 형식을 바꾸면 미리보기도 그 비율로 바뀌고 화면 안에 남는다.
       for (final f in [StripFormat.strip, StripFormat.twin]) {
         await tap(tester, find.byKey(Key('photobooth-format-${f.name}')));

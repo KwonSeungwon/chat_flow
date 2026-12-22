@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -41,7 +42,7 @@ double _share(ByteData d, int w, int h, Color c, {double tol = 0.12}) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('패턴 7종(노르딕 니트가 기본, 맨 앞)과 색 5종', () {
+  test('패턴 10종(노르딕 니트가 기본, 맨 앞. 그림 패턴 3종은 끝)과 색 5종', () {
     expect(BoothPattern.values.map((p) => p.label), [
       '노르딕 니트',
       '도트',
@@ -50,6 +51,9 @@ void main() {
       '눈꽃',
       '트리',
       '하트',
+      '눈사람',
+      '몽글 친구들',
+      '크레용 낙서',
     ]);
     expect(BoothPalette.values.map((p) => p.label),
         ['레드', '아이보리', '포레스트 그린', '네이비', '버건디']);
@@ -72,8 +76,11 @@ void main() {
           // 니트는 코 사이 그늘·하이라이트가 있어 색이 조금씩 흔들린다.
           expect(_share(d, w, h, c.base, tol: 0.2), greaterThan(0.12),
               reason: '바탕색');
-          expect(_share(d, w, h, c.motif, tol: 0.2), greaterThan(0.02),
-              reason: '무늬색');
+          // 그림 패턴은 무늬색이 눈송이·반짝이 같은 곁들임이라 아래 그림 패턴 검사로 본다.
+          if (!_illustrated.contains(p)) {
+            expect(_share(d, w, h, c.motif, tol: 0.2), greaterThan(0.02),
+                reason: '무늬색');
+          }
           final sig = _signature(d, w, h);
           expect(seen.containsKey(sig), isFalse, reason: '${seen[sig]}와 같은 그림');
           seen[sig] = '${p.label}×${c.label}';
@@ -117,6 +124,24 @@ void main() {
         _share(d, w, h, BoothPalette.red.accent, tol: 0.2), greaterThan(0.04));
   });
 
+  group('그림 패턴(눈사람·몽글 친구들·크레용 낙서) × 색', () {
+    for (final p in _illustrated) {
+      for (final c in BoothPalette.values) {
+        test('${p.label} × ${c.label}: 빈 화면이 아니고 그림이 바탕과 구분된다', () async {
+          const w = 400, h = 400;
+          final d = await _render(w, h, (canvas) {
+            paintPattern(canvas, const Rect.fromLTWH(0, 0, 400, 400), p, c);
+          });
+          // 밝기 분산: 바탕 한 색만 칠한 그림이면 0에 가깝다.
+          expect(_lumaStdDev(d, w, h), greaterThan(0.06), reason: '밝기 분산');
+          // 바탕과 확실히 다른(대비 1.6 이상) 픽셀이 충분하다(어두운 바탕에서도 그림이 보인다).
+          expect(_contrastShare(d, w, h, c.base, 1.6), greaterThan(0.08),
+              reason: '바탕과 대비되는 그림');
+        });
+      }
+    }
+  });
+
   // 눈으로 확인할 견본. XMAS_PREVIEW_DIR가 있을 때만 쓴다.
   final outDir = Platform.environment['XMAS_PREVIEW_DIR'];
   test('패턴 견본 PNG 저장', skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null,
@@ -142,6 +167,45 @@ void main() {
     final png = await image.toByteData(format: ui.ImageByteFormat.png);
     File('$outDir/patterns.png').writeAsBytesSync(png!.buffer.asUint8List());
   });
+}
+
+const _illustrated = [
+  BoothPattern.snowman,
+  BoothPattern.mongle,
+  BoothPattern.crayon,
+];
+
+double _luma(Color c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+double _lumaStdDev(ByteData d, int w, int h) {
+  var sum = 0.0, sq = 0.0, n = 0;
+  for (var y = 0; y < h; y += 2) {
+    for (var x = 0; x < w; x += 2) {
+      final l = _luma(_at(d, w, x, y));
+      sum += l;
+      sq += l * l;
+      n++;
+    }
+  }
+  final mean = sum / n;
+  return math.sqrt(math.max(0, sq / n - mean * mean));
+}
+
+double _wcag(Color a, Color b) {
+  final la = a.computeLuminance(), lb = b.computeLuminance();
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}
+
+/// 바탕색 [base]와 대비가 [ratio] 이상인 픽셀 비율.
+double _contrastShare(ByteData d, int w, int h, Color base, double ratio) {
+  var n = 0, all = 0;
+  for (var y = 0; y < h; y += 3) {
+    for (var x = 0; x < w; x += 3) {
+      if (_wcag(_at(d, w, x, y), base) >= ratio) n++;
+      all++;
+    }
+  }
+  return n / all;
 }
 
 String _signature(ByteData d, int w, int h) {

@@ -320,6 +320,46 @@ void main() {
       }
     });
 
+    for (final p in [
+      BoothPattern.snowman,
+      BoothPattern.mongle,
+      BoothPattern.crayon
+    ]) {
+      test('${p.label}: 출력 형식 3종 모두 그 크기로, 종이 밖 둘레에 그림이 보인다', () async {
+        final shots = await four(_red);
+        for (final f in StripFormat.values) {
+          final c = BoothPalette.values[f.index + 2];
+          final d = await _decode(await composeStrip(
+              shots, StripStyle(pattern: p, palette: c, format: f), date));
+          expect([
+            d.width,
+            d.height
+          ], [
+            f.size.width.toInt(),
+            f.size.height.toInt()
+          ], reason: '${p.label} ${f.name}');
+          // 종이 밖 왼쪽 둘레(스토리는 넓은 여백, 한 줄·두 줄은 60px 띠).
+          final margin = f.papers.first.origin.dx;
+          final colors = <int>{};
+          var notBase = 0, all = 0;
+          for (var y = 4.0; y < f.size.height - 4; y += 7) {
+            for (var x = 2.0; x < margin - 2; x += 5) {
+              final px = d.at(x, y);
+              colors.add(px.toARGB32() & 0xF0F0F0);
+              if (!_close(px, c.base)) notBase++;
+              all++;
+            }
+          }
+          expect(colors.length, greaterThan(6), reason: '${f.name}: 여러 색');
+          expect(notBase / all, greaterThan(0.05),
+              reason: '${f.name}: 바탕만 있지 않다');
+          final cell = f.cellRect(1).center;
+          expect(_close(d.at(cell.dx, cell.dy), _red), isTrue,
+              reason: '칸 안 사진은 그대로');
+        }
+      });
+    }
+
     for (final c in BoothPalette.values) {
       test('${c.label}: 종이 위 문구 4.5:1, 메모 4.5:1, gossiplog 3:1', () async {
         final d = await _decode(await composeStrip(

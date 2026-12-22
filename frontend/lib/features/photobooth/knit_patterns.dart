@@ -2,7 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import 'illustrated_patterns.dart';
+
 /// 배경지 패턴. 모두 캔버스로 직접 그린다(이미지 에셋 없음). 색은 [BoothPalette]로 따로 고른다.
+/// 끝의 세 가지는 사용자가 요청한 그림 테마를 반복 패턴으로 그린 것이다(illustrated_patterns.dart).
 enum BoothPattern {
   nordic('노르딕 니트'),
   dots('도트'),
@@ -10,7 +13,10 @@ enum BoothPattern {
   tartan('타탄 체크'),
   snowflake('눈꽃'),
   trees('트리'),
-  hearts('하트');
+  hearts('하트'),
+  snowman('눈사람'),
+  mongle('몽글 친구들'),
+  crayon('크레용 낙서');
 
   const BoothPattern(this.label);
   final String label;
@@ -91,6 +97,12 @@ void paintPattern(
       _trees(canvas, area, palette, unit);
     case BoothPattern.hearts:
       _hearts(canvas, area, palette, unit);
+    case BoothPattern.snowman:
+      paintSnowmanPattern(canvas, area, palette, unit);
+    case BoothPattern.mongle:
+      paintMonglePattern(canvas, area, palette, unit);
+    case BoothPattern.crayon:
+      paintCrayonPattern(canvas, area, palette, unit);
   }
   canvas.restore();
 }
