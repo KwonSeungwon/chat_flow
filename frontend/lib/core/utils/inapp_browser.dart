@@ -1,0 +1,86 @@
+/// 앱 안 브라우저(인스타그램·페이스북·카카오톡 등) 감지와 외부 브라우저로 여는 주소 만들기.
+///
+/// Google은 임베디드 웹뷰에서 OAuth를 막는다(403 disallowed_useragent).
+/// 그래서 로그인 화면이 인앱 여부를 알아야 한다. 전부 순수 함수라 UA 문자열만으로 테스트한다.
+library;
+
+enum InAppKind { instagram, facebook, kakaotalk, naver, line, genericWebView, none }
+
+enum UaPlatform { ios, android, other }
+
+class InAppBrowser {
+  final InAppKind kind;
+  final UaPlatform platform;
+  const InAppBrowser(this.kind, this.platform);
+
+  static const notInApp = InAppBrowser(InAppKind.none, UaPlatform.other);
+
+  bool get isInApp => kind != InAppKind.none;
+}
+
+InAppBrowser detectInAppBrowser(String ua) {
+  final platform = RegExp(r'iPhone|iPad|iPod').hasMatch(ua)
+      ? UaPlatform.ios
+      : ua.contains('Android')
+          ? UaPlatform.android
+          : UaPlatform.other;
+  // 카카오톡과 네이버를 먼저 본다. 둘 다 안드로이드에서 `; wv)`를 함께 달고 온다.
+  final kind = ua.contains('KAKAOTALK')
+      ? InAppKind.kakaotalk
+      : ua.contains('NAVER(inapp')
+          ? InAppKind.naver
+          : ua.contains('Instagram')
+              ? InAppKind.instagram
+              : RegExp(r'FBAN/|FBAV/|FB_IAB/').hasMatch(ua)
+                  ? InAppKind.facebook
+                  : ua.contains('Line/')
+                      ? InAppKind.line
+                      : ua.contains('DaumApps') ||
+                              ua.contains('everytimeApp') ||
+                              (platform == UaPlatform.android && ua.contains('; wv)'))
+                          ? InAppKind.genericWebView
+                          : InAppKind.none;
+  return InAppBrowser(kind, platform);
+}
+
+bool _isTracking(String key) =>
+    key.startsWith('utm_') ||
+    const {'fbclid', 'gclid', 'igshid', 'igsh', 'msclkid', 'ttclid'}.contains(key);
+
+Map<String, List<String>> _withoutTracking(Uri u) =>
+    {for (final e in u.queryParametersAll.entries) if (!_isTracking(e.key)) e.key: e.value};
+
+/// 광고 클릭 ID와 utm 파라미터를 뺀다. 해시 라우팅(`#/login?...`)의 쿼리도 같이 정리한다.
+Uri stripTrackingParams(Uri url) {
+  final query = _withoutTracking(url);
+  String? fragment = url.hasFragment ? url.fragment : null;
+  if (fragment != null && fragment.contains('?')) {
+    final f = Uri.parse(fragment);
+    final fq = _withoutTracking(f);
+    fragment = Uri(path: f.path, queryParameters: fq.isEmpty ? null : fq).toString();
+  }
+  return Uri(
+    scheme: url.scheme,
+    userInfo: url.userInfo.isEmpty ? null : url.userInfo,
+    host: url.host,
+    port: url.hasPort ? url.port : null,
+    path: url.path,
+    queryParameters: query.isEmpty ? null : query,
+    fragment: fragment,
+  );
+}
+
+/// [current]를 앱 밖 브라우저로 여는 주소. 카카오톡은 자체 스킴, 안드로이드는 크롬 intent,
+/// iOS는 x-safari-https(iOS 17+)를 쓴다. iOS 16 이하는 안 열리므로 화면에서 링크 복사를 함께 준다.
+String externalOpenUrl(InAppBrowser browser, Uri current) {
+  final clean = stripTrackingParams(current).toString();
+  if (browser.kind == InAppKind.kakaotalk) {
+    return 'kakaotalk://web/openExternal?url=${Uri.encodeComponent(clean)}';
+  }
+  final rest = clean.substring(clean.indexOf('://') + 3);
+  if (browser.platform == UaPlatform.android) {
+    return 'intent://$rest#Intent;scheme=https;package=com.android.chrome;'
+        'S.browser_fallback_url=${Uri.encodeComponent(clean)};end';
+  }
+  return 'x-safari-https://$rest';
+}

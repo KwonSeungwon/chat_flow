@@ -191,8 +191,10 @@ void main() {
 
     await submit('a' * 21);
     expect(find.text('아이디는 20자 이하로 해 주세요'), findsOneWidget);
-    await submit('bad name!');
+    await submit('bad!name');
     expect(find.text('아이디는 영문, 숫자, 한글, _ . - 만 쓸 수 있어요'), findsOneWidget);
+    await submit('bad name');
+    expect(find.text('아이디에는 띄어쓰기를 쓸 수 없어요'), findsOneWidget);
     expect(auth.registerCalls, 0);
 
     await submit('  새_user.1-  ');
