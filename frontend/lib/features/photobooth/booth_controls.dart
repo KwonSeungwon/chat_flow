@@ -119,6 +119,82 @@ class _FilterOption extends StatelessWidget {
   }
 }
 
+/// 촬영 타이머 고르기. 촬영 화면(어두운 바탕)에 맞춘 작은 알약 버튼 묶음.
+class TimerPicker extends StatelessWidget {
+  const TimerPicker({
+    super.key,
+    required this.choices,
+    required this.selected,
+    required this.enabled,
+    required this.ink,
+    required this.subInk,
+    required this.onChanged,
+  });
+
+  final List<int> choices;
+  final int selected;
+  final bool enabled;
+  final Color ink;
+  final Color subInk;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final onInk = ThemeData.estimateBrightnessForColor(ink) == Brightness.dark
+        ? Colors.white
+        : const Color(0xFF17243F);
+    return Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.timer_outlined, size: 18, color: subInk),
+          const SizedBox(width: 4),
+          for (final t in choices)
+            Semantics(
+              button: true,
+              selected: t == selected,
+              enabled: enabled,
+              label: '타이머 $t초',
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: InkWell(
+                  onTap: enabled ? () => onChanged(t) : null,
+                  borderRadius: BorderRadius.circular(16),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t == selected ? ink : Colors.transparent,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                          color: t == selected
+                              ? ink
+                              : ink.withValues(alpha: 0.35)),
+                    ),
+                    child: Text('$t초',
+                        style: TextStyle(
+                            color: t == selected ? onInk : ink,
+                            fontSize: 13.5,
+                            fontWeight: t == selected
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures()
+                            ])),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 눈 켜기/끄기. 필터 견본과 같은 크기의 원에 눈 아이콘.
 class SnowToggle extends StatelessWidget {
   const SnowToggle({
