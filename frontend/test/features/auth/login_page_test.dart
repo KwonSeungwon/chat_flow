@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gossiplog/core/network/dio_client.dart';
+import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/auth/auth_provider.dart';
 import 'package:gossiplog/features/auth/login_page.dart';
 
@@ -33,7 +34,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  Future<void> pump(WidgetTester tester, Size size) async {
+  Future<void> pump(WidgetTester tester, Size size, {ThemeData? theme}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -46,7 +47,7 @@ void main() {
     auth = _RecordingAuth(DioClient());
     await tester.pumpWidget(ProviderScope(
       overrides: [authProvider.overrideWith((ref) => auth)],
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(theme: theme, routerConfig: router),
     ));
     await tester.pumpAndSettle();
   }
@@ -135,7 +136,7 @@ void main() {
   });
 
   final illustration = find.byWidgetPredicate((w) =>
-      w is CustomPaint && w.painter.runtimeType.toString() == '_VillagePainter');
+      w is CustomPaint && w.painter.runtimeType.toString() == '_PlazaPainter');
 
   testWidgets('세로 폰에서 키보드가 올라와도 히어로 그림이 남는다', (tester) async {
     await pump(tester, const Size(360, 640));
@@ -210,15 +211,24 @@ void main() {
     expect(find.text('아이디는 영문, 숫자, 한글, _ . - 만 쓸 수 있어요'), findsNothing);
   });
 
-  testWidgets('소개에 채팅·위키 던전·공동 장부가 있고 폰에서 태그가 한 줄이다', (tester) async {
+  const tags = ['💬 채팅', '🏰 위키 던전', '📒 공동 장부', '📸 크리스마스 네컷'];
+
+  testWidgets('소개에 네 놀거리가 고르게 있고 폰에서 태그가 넘치지 않는다', (tester) async {
     await pump(tester, const Size(390, 844));
     expect(tester.takeException(), isNull);
-    expect(find.text('친구랑 떠들고 던전 깨고 장부도 같이 써요.'), findsOneWidget);
-    final tags = ['💬 채팅', '🏰 위키 던전', '📒 공동 장부'];
-    final tops = [for (final t in tags) tester.getRect(find.text(t)).top];
-    expect(tops.toSet().length, 1);
-    // 한 줄이 히어로 안쪽 여백(바깥 16 + 카드 패딩 28) 안에 들어간다.
-    expect(tester.getRect(find.text(tags.last)).right,
-        lessThanOrEqualTo(390 - 16 - 28));
+    expect(find.text('친구랑 수다 떨고 던전 깨고\n장부 쓰고 네컷 찍어요.'), findsOneWidget);
+    for (final t in tags) {
+      // 히어로 안쪽 여백(바깥 16 + 카드 패딩 28) 안에 들어간다.
+      expect(tester.getRect(find.text(t)).right, lessThanOrEqualTo(390 - 16 - 28));
+    }
+  });
+
+  testWidgets('앱이 다크 테마여도 로그인 화면은 그대로 보인다', (tester) async {
+    await pump(tester, const Size(390, 844), theme: AppTheme.dark);
+    expect(tester.takeException(), isNull);
+    for (final t in tags) {
+      expect(find.text(t), findsOneWidget);
+    }
+    expect(illustration, findsOneWidget);
   });
 }

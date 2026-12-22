@@ -9,6 +9,8 @@ import '../../core/network/api_response.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/utils/apk_downloader.dart';
 import '../../core/utils/browser_redirect.dart';
+import '../../shared/playground/play_art.dart';
+import '../../shared/playground/plays.dart';
 import 'auth_provider.dart';
 import 'social_login_buttons.dart';
 
@@ -373,14 +375,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 }
 
 // ─────────────────────────────────────────────────────────────────
-// 왼쪽(모바일은 위쪽) 히어로: 앱 이름, 한 줄 소개, 태그, 미니 아이소 마을
+// 왼쪽(모바일은 위쪽) 히어로: 앱 이름, 한 줄 소개, 놀거리 태그, 광장 그림
 // ─────────────────────────────────────────────────────────────────
 class _Hero extends StatelessWidget {
   final bool wide;
   final bool showArt;
   const _Hero({required this.wide, this.showArt = true});
-
-  static const _tags = ['💬 채팅', '🏰 위키 던전', '📒 공동 장부'];
 
   @override
   Widget build(BuildContext context) {
@@ -412,35 +412,22 @@ class _Hero extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  '친구랑 떠들고 던전 깨고 장부도 같이 써요.',
+                  '친구랑 수다 떨고 던전 깨고\n장부 쓰고 네컷 찍어요.',
                   style: TextStyle(color: _P.inkSoft, fontSize: 15, height: 1.4),
                 ),
                 const SizedBox(height: 14),
-                // 태그 셋은 한 줄로 둔다. 좁은 폰에서는 줄바꿈 대신 살짝 줄인다.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (i, t) in _tags.indexed) ...[
-                        if (i > 0) const SizedBox(width: 6),
-                        _Pill(t),
-                      ],
-                    ],
-                  ),
+                // 네 놀거리를 같은 알약으로. 좁은 폰에서는 두 줄로 나뉜다.
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [for (final p in Play.values) _Pill(p.tag)],
                 ),
               ],
             ),
           ),
           if (showArt) ...[
             if (wide) const Spacer() else const SizedBox(height: 8),
-            AspectRatio(
-              aspectRatio: 2,
-              // CustomPainter는 DefaultTextStyle을 물려받지 않으므로 앱 폰트(Noto Sans KR)를 직접 넘긴다.
-              child: CustomPaint(
-                  painter: _VillagePainter(DefaultTextStyle.of(context).style)),
-            ),
+            const PlazaScene(),
           ],
         ],
       ),
@@ -466,88 +453,6 @@ class _Pill extends StatelessWidget {
       child: Text(text, style: const TextStyle(color: _P.blueDeep, fontSize: 13)),
     );
   }
-}
-
-/// 시안의 400x200 아이소 마을(섬·광장·분수·성 2채·학생·말풍선)을 그대로 옮겼다.
-class _VillagePainter extends CustomPainter {
-  final TextStyle baseStyle;
-  const _VillagePainter(this.baseStyle);
-
-  void _poly(Canvas canvas, List<double> pts, Color color) {
-    final path = Path()..moveTo(pts[0], pts[1]);
-    for (var i = 2; i < pts.length; i += 2) {
-      path.lineTo(pts[i], pts[i + 1]);
-    }
-    path.close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  void _castle(Canvas canvas, double dx, double dy, double s,
-      Color top, Color left, Color right, Color roofL, Color roofR) {
-    canvas.save();
-    canvas.translate(dx, dy);
-    canvas.scale(s);
-    _poly(canvas, [0, 10, 22, 0, 44, 10, 22, 20], top);
-    _poly(canvas, [0, 10, 22, 20, 22, 42, 0, 32], left);
-    _poly(canvas, [22, 20, 44, 10, 44, 32, 22, 42], right);
-    _poly(canvas, [-4, 10, 22, -16, 22, -2, 0, 10], roofL);
-    _poly(canvas, [22, -16, 48, 10, 44, 10, 22, -2], roofR);
-    canvas.restore();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 400, size.height / 200);
-
-    // 떠 있는 섬: 잔디 윗면 + 얇은 옆면
-    _poly(canvas, [40, 128, 200, 188, 200, 198, 40, 138], const Color(0xFF6FB487));
-    _poly(canvas, [200, 188, 360, 128, 360, 138, 200, 198], const Color(0xFF5A9D74));
-    _poly(canvas, [200, 60, 360, 128, 200, 188, 40, 128], const Color(0xFF9FD8A8));
-    // 광장과 분수
-    _poly(canvas, [200, 90, 260, 118, 200, 146, 140, 118], const Color(0xFFEEF2F8));
-    canvas.drawOval(Rect.fromCenter(center: const Offset(200, 116), width: 36, height: 18),
-        Paint()..color = const Color(0xFF7CC4F2));
-    canvas.drawOval(Rect.fromCenter(center: const Offset(200, 113), width: 12, height: 6),
-        Paint()..color = const Color(0xFFD6EEFC));
-    // 빨간 지붕 성, 파란 지붕 성
-    _castle(canvas, 110, 98, 1, const Color(0xFFFFF8EE), const Color(0xFFF1E2CF),
-        const Color(0xFFE2CDB4), const Color(0xFFFF7A6B), const Color(0xFFE85C50));
-    _castle(canvas, 246, 121, 40 / 44, const Color(0xFFFFF8EE), const Color(0xFFE7EEFC),
-        const Color(0xFFCFDAF3), const Color(0xFF6C8CFF), const Color(0xFF4F6EE6));
-    // 학생
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(const Rect.fromLTWH(207, 114, 10, 13), const Radius.circular(5)),
-        Paint()..color = const Color(0xFF6C8CFF));
-    canvas.drawCircle(const Offset(212, 109), 6, Paint()..color = const Color(0xFFFFD9B8));
-    // 말풍선: 글자 폭에 맞춰 늘린다
-    final tp = TextPainter(
-      text: TextSpan(
-        text: '던전 갈 사람? 🙋',
-        style: baseStyle.copyWith(
-            fontSize: 10.5,
-            height: 1.0,
-            letterSpacing: 0,
-            color: const Color(0xFF3B4A6B),
-            fontWeight: FontWeight.w500),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    final bubbleW = tp.width + 20;
-    final bubble = RRect.fromRectAndRadius(
-        Rect.fromLTWH(269 - bubbleW / 2, 70, bubbleW, 26), const Radius.circular(13));
-    canvas.drawRRect(bubble.shift(const Offset(0, 2)),
-        Paint()..color = const Color(0x143B4A6B));
-    canvas.drawRRect(bubble, Paint()..color = Colors.white);
-    _poly(canvas, [244, 92, 254, 95, 238, 104], Colors.white);
-    tp.paint(canvas, Offset(269 - tp.width / 2, 83 - tp.height / 2));
-
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_VillagePainter oldDelegate) => oldDelegate.baseStyle != baseStyle;
 }
 
 // ─────────────────────────────────────────────────────────────────
