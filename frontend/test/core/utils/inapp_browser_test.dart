@@ -97,6 +97,13 @@ void main() {
       expect(externalOpenUrl(b, current), 'kakaotalk://web/openExternal?url=$clean');
     });
 
+    test('LINE은 openExternalBrowser=1을 붙인 주소로 연다(iOS·안드로이드 공통)', () {
+      for (final ua in ['$_iosBase Safari Line/14.9.0', '$_wvBase Line/14.9.0/IAB']) {
+        expect(externalOpenUrl(detectInAppBrowser(ua), current),
+            'https://app.gossiplog.com/?openExternalBrowser=1#/login');
+      }
+    });
+
     test('안드로이드 인앱은 크롬 intent로 열고 실패하면 같은 주소로 돌아온다', () {
       final b = detectInAppBrowser('$_wvBase Instagram 335.0.0.39.93 Android');
       expect(

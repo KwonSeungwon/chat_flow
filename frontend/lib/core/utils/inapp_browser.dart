@@ -73,9 +73,17 @@ Uri stripTrackingParams(Uri url) {
 /// [current]를 앱 밖 브라우저로 여는 주소. 카카오톡은 자체 스킴, 안드로이드는 크롬 intent,
 /// iOS는 x-safari-https(iOS 17+)를 쓴다. iOS 16 이하는 안 열리므로 화면에서 링크 복사를 함께 준다.
 String externalOpenUrl(InAppBrowser browser, Uri current) {
-  final clean = stripTrackingParams(current).toString();
+  final cleanUri = stripTrackingParams(current);
+  final clean = cleanUri.toString();
   if (browser.kind == InAppKind.kakaotalk) {
     return 'kakaotalk://web/openExternal?url=${Uri.encodeComponent(clean)}';
+  }
+  // LINE은 이 쿼리가 붙은 주소를 기본 브라우저로 넘긴다(iOS·안드로이드 공통).
+  if (browser.kind == InAppKind.line) {
+    return cleanUri.replace(queryParameters: {
+      ...cleanUri.queryParametersAll,
+      'openExternalBrowser': '1',
+    }).toString();
   }
   final rest = clean.substring(clean.indexOf('://') + 3);
   if (browser.platform == UaPlatform.android) {
