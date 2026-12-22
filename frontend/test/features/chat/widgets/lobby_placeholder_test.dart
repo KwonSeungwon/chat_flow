@@ -23,7 +23,7 @@ void main() {
   Rect card(WidgetTester tester, String title) => tester
       .getRect(find.ancestor(of: find.text(title), matching: find.byType(InkWell)));
 
-  const titles = ['새 채팅방', '위키 던전', '공동 장부', '크리스마스 네컷'];
+  const titles = ['새 채팅방', '개발 위키던전', '공동 장부', '크리스마스 네컷'];
 
   for (final size in const [
     Size(390, 844),
@@ -99,13 +99,13 @@ void main() {
     await pumpAt(tester, const Size(390, 844));
     final handle = tester.ensureSemantics();
     expect(
-      tester.getSemantics(find.text('위키 던전')),
+      tester.getSemantics(find.text('개발 위키던전')),
       matchesSemantics(
         isButton: true,
         hasTapAction: true,
         isFocusable: true,
         hasFocusAction: true,
-        label: '위키 던전\n퀴즈 풀며 건물 8개를 깨요',
+        label: '개발 위키던전\n퀴즈 풀며 작전 구역 8곳을 돌파해요',
       ),
     );
     // 배지는 이름·설명 뒤에 읽힌다.
@@ -168,7 +168,7 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final (title, page) in const [
-      ('위키 던전', 'WORLD'),
+      ('개발 위키던전', 'WORLD'),
       ('공동 장부', 'LEDGER'),
       ('크리스마스 네컷', 'PHOTOBOOTH'),
     ]) {

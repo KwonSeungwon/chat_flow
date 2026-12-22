@@ -188,7 +188,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
           tooltip: '채팅으로',
           onPressed: _back,
         ),
-        title: const Text('위키 던전 마을'),
+        title: const Text('개발 위키던전 기지'),
         actions: [
           IconButton(
             icon: const Icon(Icons.menu_book_outlined),

@@ -53,14 +53,14 @@ void main() {
     });
   });
 
-  testWidgets('lobby "위키 던전" button opens /world', (tester) async {
+  testWidgets('lobby "개발 위키던전" button opens /world', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('위키 던전'));
+    await tester.tap(find.text('개발 위키던전'));
     await tester.pumpAndSettle();
     expect(find.text('WORLD PAGE'), findsOneWidget);
   });
@@ -77,7 +77,7 @@ void main() {
     expect(find.text('LEDGER PAGE'), findsOneWidget);
   });
 
-  testWidgets('wide AppBar "위키 던전" icon opens /world', (tester) async {
+  testWidgets('wide AppBar "개발 위키던전" icon opens /world', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -94,7 +94,7 @@ void main() {
 
     await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('위키 던전'));
+    await tester.tap(find.byTooltip('개발 위키던전'));
     await tester.pumpAndSettle();
     expect(find.text('WORLD PAGE'), findsOneWidget);
   });
