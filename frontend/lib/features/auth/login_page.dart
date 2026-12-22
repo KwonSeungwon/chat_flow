@@ -1,17 +1,18 @@
-import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/network/api_response.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/utils/apk_downloader.dart';
-import '../../core/utils/browser_redirect.dart';
+import '../../core/utils/inapp_browser.dart';
 import '../../shared/playground/play_art.dart';
 import '../../shared/playground/plays.dart';
 import 'auth_provider.dart';
+import 'browser_env_provider.dart';
 import 'social_login_buttons.dart';
 
 /// Gateway sign-up rule for usernames (after trim, 2–20 chars).
@@ -121,6 +122,34 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  /// Google은 인앱 브라우저의 OAuth를 403(disallowed_useragent)으로 막는다.
+  /// 그 화면으로 보내지 말고 외부 브라우저 안내를 띄운다.
+  void _startSocial(String path) {
+    final env = ref.read(browserEnvProvider);
+    if (env.inApp.isInApp && path.endsWith('/google')) {
+      showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Colors.white,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => SafeArea(
+          child: Padding(
+            key: const Key('inapp-sheet'),
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+            child: _InAppNotice(
+              env: env,
+              title: '구글 로그인은 외부 브라우저에서 해 주세요',
+              message: '앱 안 브라우저에서는 Google이 로그인을 막아요. '
+                  '외부 브라우저에서 열거나 아이디로 가입해 주세요.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    env.navigate(path);
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
@@ -210,6 +239,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         GoRouterState.of(context).uri.queryParameters['socialError'] == '1';
     final errorText = auth.error ??
         (socialFailed && !_isRegister ? '소셜 로그인에 실패했어요. 다시 시도해 주세요.' : null);
+    final env = ref.watch(browserEnvProvider);
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 30, 28, 26),
       child: Form(
@@ -236,6 +266,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 // older names created before the rule.
                 if (_isRegister) {
                   final name = v.trim();
+                  if (name.contains(RegExp(r'\s'))) {
+                    return '아이디에는 띄어쓰기를 쓸 수 없어요';
+                  }
                   if (name.length > 20) return '아이디는 20자 이하로 해 주세요';
                   if (!_usernamePattern.hasMatch(name)) {
                     return '아이디는 영문, 숫자, 한글, _ . - 만 쓸 수 있어요';
@@ -244,6 +277,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 return null;
               },
             ),
+            // 서버 규칙(gateway AuthService.USERNAME_PATTERN)과 같다. 오류가 나도 지우지 않는다.
+            if (_isRegister)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(14, 6, 14, 0),
+                child: Text(
+                  '2~20자 한글·영문·숫자·_ . -',
+                  style: TextStyle(color: _P.muted, fontSize: 12),
+                ),
+              ),
             const SizedBox(height: 10),
             _PastelField(
               controller: _passwordCtrl,
@@ -307,7 +349,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               loading: auth.isLoading,
               onPressed: auth.isLoading ? null : _submit,
             ),
-            if (kIsWeb && !_isRegister) ...[
+            if (env.isWeb && !_isRegister) ...[
               const SizedBox(height: 16),
               const Row(children: [
                 Expanded(child: Divider()),
@@ -318,7 +360,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 Expanded(child: Divider()),
               ]),
               const SizedBox(height: 12),
-              const SocialLoginButtons(onStart: redirectBrowser),
+              SocialLoginButtons(onStart: _startSocial),
             ],
             const SizedBox(height: 14),
             const Text(
@@ -370,6 +412,66 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// 인앱 브라우저에서 구글 버튼을 누르면 띄우는 안내 시트의 내용
+// (첫 진입의 전체 화면 안내는 inapp_gate.dart가 맡는다)
+// ─────────────────────────────────────────────────────────────────
+class _InAppNotice extends StatelessWidget {
+  final BrowserEnv env;
+  final String title;
+  final String message;
+  const _InAppNotice({required this.env, required this.title, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final inApp = env.inApp;
+    final menuHint = inApp.platform == UaPlatform.ios
+        ? '안 열리면 오른쪽 위 ⋯ 메뉴에서 "외부 브라우저로 열기"나 "Safari로 열기"를 눌러 주세요.'
+        : '안 열리면 오른쪽 위 ⋮ 메뉴에서 "외부 브라우저로 열기"를 눌러 주세요.';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(title,
+            style: const TextStyle(
+                color: _P.ink, fontSize: 17, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Text(message, style: const TextStyle(color: _P.ink, fontSize: 14, height: 1.45)),
+        const SizedBox(height: 4),
+        Text(menuHint, style: const TextStyle(color: _P.muted, fontSize: 12, height: 1.4)),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 4,
+          children: [
+            TextButton.icon(
+              onPressed: () => env.navigate(externalOpenUrl(inApp, env.currentUrl())),
+              icon: const Icon(Icons.open_in_browser, size: 18),
+              style: TextButton.styleFrom(foregroundColor: _P.blueDeep),
+              label: const Text('외부 브라우저로 열기',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            ),
+            TextButton.icon(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final navigator = Navigator.of(context);
+                await Clipboard.setData(ClipboardData(
+                    text: stripTrackingParams(env.currentUrl()).toString()));
+                // 시트에서 복사했으면 시트를 닫아야 아래 스낵바가 가려지지 않는다.
+                navigator.pop();
+                messenger.showSnackBar(
+                    const SnackBar(content: Text('링크를 복사했어요')));
+              },
+              icon: const Icon(Icons.link, size: 18),
+              style: TextButton.styleFrom(foregroundColor: _P.inkSoft),
+              label: const Text('링크 복사', style: TextStyle(fontSize: 14)),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
