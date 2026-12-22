@@ -10,6 +10,7 @@ import 'state/game_api.dart';
 import 'state/game_models.dart';
 import 'state/run_notifier.dart';
 import 'state/world_provider.dart';
+import 'world_theme.dart';
 
 const battleOverlayKey = 'battle';
 
@@ -302,6 +303,7 @@ class _DungeonPageState extends ConsumerState<DungeonPage> {
           actions: [
             TextButton.icon(
               key: const ValueKey('dungeon_exit'),
+              style: TextButton.styleFrom(foregroundColor: Mil.sand),
               onPressed: _requestExit,
               icon: const Icon(Icons.logout),
               label: const Text('나가기'),

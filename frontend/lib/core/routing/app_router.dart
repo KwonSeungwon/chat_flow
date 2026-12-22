@@ -17,6 +17,7 @@ import '../../features/world/collection_page.dart';
 import '../../features/world/dungeon_page.dart';
 import '../../features/world/review_page.dart';
 import '../../features/world/world_page.dart';
+import '../../features/world/world_theme.dart';
 
 class _RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -153,26 +154,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/world',
-        builder: (context, state) => const WorldPage(),
+        // 개발 위키던전 화면은 모두 밀리터리 테마를 쓴다.
+        builder: (context, state) => const WorldTheme(child: WorldPage()),
         routes: [
           GoRoute(
             path: 'admin',
-            builder: (context, state) => const QuestionReviewPage(),
+            builder: (context, state) =>
+                const WorldTheme(child: QuestionReviewPage()),
           ),
           GoRoute(
             path: 'dungeon/:id',
-            builder: (context, state) =>
-                DungeonPage(dungeonId: state.pathParameters['id'] ?? ''),
+            builder: (context, state) => WorldTheme(
+                child:
+                    DungeonPage(dungeonId: state.pathParameters['id'] ?? '')),
           ),
           GoRoute(
             path: 'collection',
-            builder: (context, state) => const CollectionPage(),
+            builder: (context, state) =>
+                const WorldTheme(child: CollectionPage()),
           ),
           GoRoute(
             path: 'review/:topicId',
-            builder: (context, state) => ReviewPage(
-                topicId:
-                    int.tryParse(state.pathParameters['topicId'] ?? '') ?? -1),
+            builder: (context, state) => WorldTheme(
+                child: ReviewPage(
+                    topicId:
+                        int.tryParse(state.pathParameters['topicId'] ?? '') ??
+                            -1)),
           ),
         ],
       ),

@@ -7,21 +7,19 @@ import 'battle/battle_overlay.dart';
 import 'game/village_game.dart';
 import 'state/game_models.dart';
 import 'state/world_provider.dart';
-
-const _ink = Color(0xFF24304D);
-const _muted = Color(0xFF6B7896);
-const _accent = Color(0xFF4F6EE6);
+import 'world_theme.dart';
 
 const uncaughtNotice = '아직 소탕하지 못한 버그예요. 작전 구역에서 정답을 맞혀 잡아 보세요.';
 
-/// `/world/collection`. 던전별로 주제 몬스터를 보여 준다. 잡은 몬스터를 누르면
-/// 그 주제로 복습 배틀을 연다.
+/// `/world/collection`. 작전 구역별로 주제 버그를 도그택 카드로 보여 준다.
+/// 소탕한 버그를 누르면 그 주제로 복습 배틀을 연다.
 class CollectionPage extends ConsumerWidget {
   const CollectionPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(collectionProvider);
+    final c = MilColors.of(context);
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -32,14 +30,13 @@ class CollectionPage extends ConsumerWidget {
         ),
         title: const Text('버그 도감'),
       ),
-      backgroundColor: const Color(0xFFF6F8FC),
       body: entries.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, __) => Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.cloud_off_outlined, color: _muted, size: 40),
+              Icon(Icons.cloud_off_outlined, color: c.muted, size: 40),
               const SizedBox(height: 12),
               const Text('도감을 불러오지 못했어요'),
               const SizedBox(height: 8),
@@ -75,26 +72,33 @@ class _Sections extends StatelessWidget {
     for (final e in rows) {
       groups.putIfAbsent(e.dungeonId, () => []).add(e);
     }
+    final c = MilColors.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         for (final g in groups.values) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 16, 4, 10),
+            padding: const EdgeInsets.fromLTRB(0, 16, 4, 10),
             child: Row(
               children: [
+                Container(width: 4, height: 18, color: Mil.amber),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                       VillageGame.names[g.first.dungeonId] ??
                           g.first.dungeonName,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: _ink)),
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          color: c.ink)),
                 ),
                 Text('소탕 ${g.where((e) => e.caught).length}/${g.length}',
-                    style: const TextStyle(fontSize: 13, color: _muted)),
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: c.muted)),
               ],
             ),
           ),
@@ -123,6 +127,12 @@ class _MonsterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = entry;
+    final c = MilColors.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // 소탕한 버그는 강철 도그택, 못 잡은 버그는 가라앉은 빈 택.
+    final steel = dark
+        ? const [Color(0xFF4A4D44), Color(0xFF383B33)]
+        : const [Color(0xFFE4E1D6), Color(0xFFCAC6B8)];
     final sprite = SvgPicture.asset(
       monsterAsset(MonsterInfo(name: '', spriteKey: e.spriteKey, isBoss: false),
           e.dungeonId),
@@ -131,78 +141,111 @@ class _MonsterCard extends StatelessWidget {
       // 못 잡은 몬스터는 검은 실루엣.
       colorFilter: e.caught
           ? null
-          : const ColorFilter.mode(Color(0xFF2B3045), BlendMode.srcIn),
+          : ColorFilter.mode(
+              dark ? const Color(0xFF14150F) : Mil.gunmetal, BlendMode.srcIn),
     );
+    const shape = RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(18)));
     return Card(
       key: ValueKey('collection_${e.topicId}'),
       elevation: e.caught ? 1.5 : 0,
-      color: e.caught ? Colors.white : const Color(0xFFE9ECF3),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      color: c.cardMuted,
+      shape: shape,
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () {
-          if (e.caught) {
-            context.push('/world/review/${e.topicId}');
-          } else {
-            ScaffoldMessenger.maybeOf(context)
-              ?..hideCurrentSnackBar()
-              ..showSnackBar(const SnackBar(content: Text(uncaughtNotice)));
-          }
-        },
-        child: Stack(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 14, 10, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                      child:
-                          Opacity(opacity: e.caught ? 1 : 0.55, child: sprite)),
-                  const SizedBox(height: 8),
-                  Text(e.caught ? (e.monsterName ?? '') : '???',
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: e.caught ? _ink : _muted)),
-                  if (e.caught) ...[
-                    const SizedBox(height: 2),
-                    Text(e.topicTitle,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, color: _muted)),
-                    const Spacer(),
-                    Text('정답 ${e.correctCount}/${e.questionCount}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 12, color: _accent)),
-                  ],
-                ],
-              ),
-            ),
-            if (e.caught && e.dueCount > 0)
+      child: Ink(
+        decoration: e.caught
+            ? BoxDecoration(
+                gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: steel),
+              )
+            : null,
+        child: InkWell(
+          onTap: () {
+            if (e.caught) {
+              context.push('/world/review/${e.topicId}');
+            } else {
+              ScaffoldMessenger.maybeOf(context)
+                ?..hideCurrentSnackBar()
+                ..showSnackBar(const SnackBar(content: Text(uncaughtNotice)));
+            }
+          },
+          child: Stack(
+            children: [
+              // 도그택 줄 구멍.
               Positioned(
-                top: 8,
-                right: 8,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                        colors: [Color(0xFFFF9A8B), Color(0xFFF7708A)]),
-                    borderRadius: BorderRadius.circular(999),
+                top: 7,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: c.page,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: c.line, width: 1.5),
+                    ),
                   ),
-                  child: Text('복습 ${e.dueCount}',
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white)),
                 ),
               ),
-          ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 20, 10, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                        child: Opacity(
+                            opacity: e.caught ? 1 : 0.55, child: sprite)),
+                    const SizedBox(height: 8),
+                    Text(e.caught ? (e.monsterName ?? '') : '???',
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.3,
+                            color: e.caught ? c.ink : c.muted)),
+                    if (e.caught) ...[
+                      const SizedBox(height: 2),
+                      Text(e.topicTitle,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: c.muted)),
+                      const Spacer(),
+                      Text('정답 ${e.correctCount}/${e.questionCount}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: c.mark)),
+                    ],
+                  ],
+                ),
+              ),
+              if (e.caught && e.dueCount > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: const BoxDecoration(
+                      color: Mil.amber,
+                      borderRadius: BorderRadius.all(Radius.circular(2)),
+                    ),
+                    child: Text('복습 ${e.dueCount}',
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Mil.charcoal)),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
