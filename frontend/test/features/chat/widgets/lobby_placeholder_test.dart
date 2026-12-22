@@ -108,7 +108,39 @@ void main() {
         label: '위키 던전\n퀴즈 풀며 건물 8개를 깨요',
       ),
     );
+    // 배지는 이름·설명 뒤에 읽힌다.
+    expect(
+      tester.getSemantics(find.text('크리스마스 네컷')),
+      matchesSemantics(
+        isButton: true,
+        hasTapAction: true,
+        isFocusable: true,
+        hasFocusAction: true,
+        label: '크리스마스 네컷\n8장 찍고 4장 골라 꾸며요\n12월 한정',
+      ),
+    );
     handle.dispose();
+  });
+
+  testWidgets('narrow phone with large text keeps titles whole', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: const MediaQuery(
+        data: MediaQueryData(size: Size(360, 640), textScaler: TextScaler.linear(1.3)),
+        child: Scaffold(body: LobbyPlaceholder()),
+      ),
+    ));
+    expect(tester.takeException(), isNull);
+    for (final t in titles) {
+      // 말줄임 없이 제목 전체가 그려진다(필요하면 FittedBox가 줄인다).
+      final text = tester.widget<Text>(find.text(t));
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+      expect(tester.getRect(find.text(t)).right,
+          lessThanOrEqualTo(card(tester, t).right));
+    }
   });
 
   testWidgets('cards open the dialog, /world, /ledger and /photobooth',

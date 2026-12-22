@@ -72,8 +72,7 @@ class PlayArt {
   }
 
   /// 아이소 성 한 채. 원점 기준 폭 약 52, 높이 약 58(지붕 끝 y=-16 ~ 바닥 y=42).
-  static void castle(Canvas canvas, double dx, double dy, double s,
-      {Color roofL = const Color(0xFFFF7A6B), Color roofR = const Color(0xFFE85C50)}) {
+  static void castle(Canvas canvas, double dx, double dy, double s) {
     canvas.save();
     canvas.translate(dx, dy);
     canvas.scale(s);
@@ -82,8 +81,8 @@ class PlayArt {
     poly(canvas, [22, 20, 44, 10, 44, 32, 22, 42], const Color(0xFFE2CDB4));
     // 문
     poly(canvas, [7, 24, 15, 28, 15, 36, 7, 32], const Color(0xFFB9977A));
-    poly(canvas, [-4, 10, 22, -16, 22, -2, 0, 10], roofL);
-    poly(canvas, [22, -16, 48, 10, 44, 10, 22, -2], roofR);
+    poly(canvas, [-4, 10, 22, -16, 22, -2, 0, 10], const Color(0xFFFF7A6B));
+    poly(canvas, [22, -16, 48, 10, 44, 10, 22, -2], const Color(0xFFE85C50));
     // 깃발
     canvas.drawRect(const Rect.fromLTWH(21.5, -26, 1.2, 11), Paint()..color = _ink);
     poly(canvas, [22.7, -26, 31, -23, 22.7, -20], _gold);

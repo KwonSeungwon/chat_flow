@@ -223,7 +223,7 @@ void main() {
     }
   });
 
-  testWidgets('앱이 다크 테마여도 로그인 화면은 그대로 보인다', (tester) async {
+  testWidgets('앱이 다크 테마여도 로그인 화면이 넘치지 않고 태그·그림이 보인다', (tester) async {
     await pump(tester, const Size(390, 844), theme: AppTheme.dark);
     expect(tester.takeException(), isNull);
     for (final t in tags) {

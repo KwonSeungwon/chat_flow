@@ -38,7 +38,7 @@ class LobbyPlaceholder extends StatelessWidget {
       final contentHeight = 72 + cardHeight * 2 + gap;
       final sceneWidth = gridWidth.clamp(0.0, 360.0);
       final showScene =
-          c.maxHeight - vPad * 2 >= contentHeight + sceneWidth / 2 + 16;
+          c.maxHeight - vPad * 2 >= contentHeight + sceneWidth / 2 + 40;
       Widget cardFor(Play p) => Expanded(
             child: _PlayCard(
                 play: p, artHeight: artHeight, onTap: () => _open(context, p)),
@@ -173,7 +173,8 @@ class _PlayCard extends StatelessWidget {
                             Positioned(
                               top: 6,
                               right: 6,
-                              child: Container(
+                              // 스크린리더는 배지를 설명 뒤에 읽는다(아래 Semantics).
+                              child: ExcludeSemantics(child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 7, vertical: 2),
                                 decoration: BoxDecoration(
@@ -187,7 +188,7 @@ class _PlayCard extends StatelessWidget {
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700),
                                 ),
-                              ),
+                              )),
                             ),
                         ],
                       ),
@@ -199,15 +200,19 @@ class _PlayCard extends StatelessWidget {
                         children: [
                           Icon(play.icon, size: 17, color: accent),
                           const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              play.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: palette.onOtherBubble,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700),
+                          // 글자를 키운 좁은 폰에서도 이름이 잘리지 않게 줄여서 맞춘다.
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                play.title,
+                                maxLines: 1,
+                                style: TextStyle(
+                                    color: palette.onOtherBubble,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700),
+                              ),
                             ),
                           ),
                         ],
@@ -229,6 +234,7 @@ class _PlayCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (badge != null) Semantics(label: badge),
                   ],
                 ),
               ),
