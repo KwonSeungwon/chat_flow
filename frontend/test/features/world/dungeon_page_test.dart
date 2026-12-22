@@ -159,14 +159,14 @@ void main() {
     expect(find.byType(SnackBar), findsWidgets);
   });
 
-  testWidgets('RUN_EXPIRED → "던전이 무너졌다" then back to the village',
+  testWidgets('RUN_EXPIRED → "작전 시간 초과" then back to the village',
       (tester) async {
     final api = FakeGameApi()
       ..nexts.add(GameApiException(GameApiException.runExpired));
     await _enter(tester, api);
     await _encounter(tester);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('던전이 무너졌다'), findsOneWidget);
+    expect(find.text('작전 시간 초과'), findsOneWidget);
     await tester.tap(find.text('확인'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
@@ -183,50 +183,50 @@ void main() {
     expect(find.byType(SnackBar), findsWidgets);
   });
 
-  testWidgets('cleared → 클리어 dialog → village', (tester) async {
+  testWidgets('cleared → 구역 확보 dialog → village', (tester) async {
     final api = FakeGameApi()
       ..nexts.add(fakeEncounter(8, boss: true))
       ..answers.add(fakeResult(kills: 5, boss: true, cleared: true));
     await _enter(tester, api);
     await _answerAndContinue(tester);
-    await _confirm(tester, '클리어!');
-    expect(find.text('졸업!'), findsNothing);
+    await _confirm(tester, '구역 확보!');
+    expect(find.text('수료!'), findsNothing);
     expect(find.text('VILLAGE'), findsOneWidget);
     expect(find.byType(DungeonPage), findsNothing);
   });
 
-  testWidgets('first 8/8 clear → 졸업 dialog after 클리어', (tester) async {
+  testWidgets('first 8/8 clear → 수료 dialog after 클리어', (tester) async {
     final api = FakeGameApi()
       ..nexts.add(fakeEncounter(8, boss: true))
       ..answers.add(fakeResult(kills: 5, boss: true, cleared: true));
     await _enter(tester, api); // 마을 데이터: 아직 졸업 전
     api.meResult = const GameMe(clearedCount: 8, total: 8, graduated: true);
     await _answerAndContinue(tester);
-    await _confirm(tester, '클리어!');
-    await _confirm(tester, '졸업!');
+    await _confirm(tester, '구역 확보!');
+    await _confirm(tester, '수료!');
     expect(find.byType(DungeonPage), findsNothing);
   });
 
-  testWidgets('already graduated → no 졸업 dialog', (tester) async {
+  testWidgets('already graduated → no 수료 dialog', (tester) async {
     final api = FakeGameApi()
       ..meResult = const GameMe(clearedCount: 8, total: 8, graduated: true)
       ..nexts.add(fakeEncounter(8, boss: true))
       ..answers.add(fakeResult(kills: 5, boss: true, cleared: true));
     await _enter(tester, api);
     await _answerAndContinue(tester);
-    await _confirm(tester, '클리어!');
-    expect(find.text('졸업!'), findsNothing);
+    await _confirm(tester, '구역 확보!');
+    expect(find.text('수료!'), findsNothing);
     expect(find.byType(DungeonPage), findsNothing);
   });
 
-  testWidgets('failed → 기절 dialog → village', (tester) async {
+  testWidgets('failed → 작전 실패 dialog → village', (tester) async {
     final api = FakeGameApi()
       ..nexts.add(fakeEncounter(1))
       ..answers
           .add(fakeResult(correct: false, hearts: 0, failed: true));
     await _enter(tester, api);
     await _answerAndContinue(tester);
-    await _confirm(tester, '기절했다…');
+    await _confirm(tester, '작전 실패');
     expect(find.byType(DungeonPage), findsNothing);
   });
 
@@ -240,12 +240,12 @@ void main() {
     await _encounter(tester);
     await tester.tap(find.byKey(const ValueKey('choice_0')));
     await _settle(tester);
-    expect(find.text('던전이 무너졌다'), findsNothing);
-    await _confirm(tester, '클리어!');
+    expect(find.text('작전 시간 초과'), findsNothing);
+    await _confirm(tester, '구역 확보!');
     expect(find.byType(DungeonPage), findsNothing);
   });
 
-  testWidgets('RUN_EXPIRED after answering, not cleared → 판이 끝났다',
+  testWidgets('RUN_EXPIRED after answering, not cleared → 작전 종료',
       (tester) async {
     final api = FakeGameApi()
       ..nexts.add(fakeEncounter(1))
@@ -254,8 +254,8 @@ void main() {
     await _encounter(tester);
     await tester.tap(find.byKey(const ValueKey('choice_0')));
     await _settle(tester);
-    expect(find.text('던전이 무너졌다'), findsNothing);
-    await _confirm(tester, '판이 끝났다');
+    expect(find.text('작전 시간 초과'), findsNothing);
+    await _confirm(tester, '작전 종료');
     expect(find.byType(DungeonPage), findsNothing);
   });
 
@@ -267,7 +267,7 @@ void main() {
       if (i > 0) await _push(tester);
       seen.add(_game);
       expect(_game.isPaused, isFalse);
-      await tester.tap(find.byTooltip('마을로'));
+      await tester.tap(find.byTooltip('기지로'));
       await _settle(tester);
       await tester.tap(find.byKey(const ValueKey('exit_confirm')));
       await _settle(tester);
@@ -304,7 +304,7 @@ void main() {
     await _enter(tester, api);
     await tester.tap(find.byKey(const ValueKey('dungeon_exit')));
     await _settle(tester);
-    expect(find.text('던전에서 나갈까?'), findsOneWidget);
+    expect(find.text('작전에서 나갈까요?'), findsOneWidget);
     expect(_game.isPaused, isTrue, reason: '묻는 동안 멈춘다');
 
     await tester.tap(find.text('계속하기'));
@@ -343,7 +343,7 @@ void main() {
     await _enter(tester, api);
     _game.onExitRequest!();
     await _settle(tester);
-    expect(find.text('던전에서 나갈까?'), findsOneWidget);
+    expect(find.text('작전에서 나갈까요?'), findsOneWidget);
   });
 
   testWidgets('시스템 뒤로가기도 확인 창을 띄운다', (tester) async {
@@ -351,7 +351,7 @@ void main() {
     await _enter(tester, api);
     await tester.binding.handlePopRoute();
     await _settle(tester);
-    expect(find.text('던전에서 나갈까?'), findsOneWidget);
+    expect(find.text('작전에서 나갈까요?'), findsOneWidget);
     expect(find.byType(DungeonPage), findsOneWidget);
   });
 
@@ -362,7 +362,7 @@ void main() {
     await _encounter(tester);
     await _settle(tester);
     expect(find.byType(DungeonPage), findsNothing);
-    expect(find.textContaining('공사 중'), findsOneWidget);
+    expect(find.textContaining('준비 중'), findsOneWidget);
   });
 
   testWidgets('확인 창이 떠 있는 동안 판이 닫혀도 페이지에 갇히지 않는다', (tester) async {
@@ -373,10 +373,10 @@ void main() {
     await _encounter(tester); // /next 응답 대기 중
     await tester.tap(find.byKey(const ValueKey('dungeon_exit')));
     await _settle(tester);
-    expect(find.text('던전에서 나갈까?'), findsOneWidget);
+    expect(find.text('작전에서 나갈까요?'), findsOneWidget);
     api.nextGate!.complete();
     await _settle(tester);
-    expect(find.text('던전에서 나갈까?'), findsNothing);
+    expect(find.text('작전에서 나갈까요?'), findsNothing);
     expect(find.byType(DungeonPage), findsNothing);
     expect(find.text('VILLAGE'), findsOneWidget);
   });
@@ -395,8 +395,8 @@ void main() {
     await _settle(tester);
     api.answerGate!.complete();
     await _settle(tester);
-    expect(find.text('던전에서 나갈까?'), findsNothing);
-    await _confirm(tester, '판이 끝났다');
+    expect(find.text('작전에서 나갈까요?'), findsNothing);
+    await _confirm(tester, '작전 종료');
     expect(find.byType(DungeonPage), findsNothing);
   });
 

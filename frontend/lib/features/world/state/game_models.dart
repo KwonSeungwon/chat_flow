@@ -62,7 +62,7 @@ class GameMe {
   final int total;
   final bool graduated;
 
-  /// 위키 던전 문제 검수 관리자. 옛 서버는 보내지 않는다 → false.
+  /// 개발 위키던전 문제 검수 관리자. 옛 서버는 보내지 않는다 → false.
   final bool admin;
 
   /// 고른 주인공 그림. 아직 안 골랐거나 옛 서버면 null.

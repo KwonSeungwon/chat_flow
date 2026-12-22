@@ -89,10 +89,10 @@ void main() {
   testWidgets('sections per dungeon with caught counts and cards',
       (tester) async {
     await _pump(tester, FakeGameApi()..collectionResult = _entries);
-    expect(find.text('JVM 대장간'), findsOneWidget);
-    expect(find.text('잡은 몬스터 1/2'), findsOneWidget);
-    expect(find.text('DB 도서관'), findsOneWidget);
-    expect(find.text('잡은 몬스터 1/1'), findsOneWidget);
+    expect(find.text('JVM 정비창'), findsOneWidget);
+    expect(find.text('소탕 1/2'), findsOneWidget);
+    expect(find.text('DB 보급고'), findsOneWidget);
+    expect(find.text('소탕 1/1'), findsOneWidget);
     expect(find.text('OOM 슬라임'), findsOneWidget);
     expect(find.text('JVM 힙 비율'), findsOneWidget);
     expect(find.text('정답 2/5'), findsOneWidget);
@@ -112,20 +112,20 @@ void main() {
     await _pump(tester, FakeGameApi()..collectionResult = _entries);
     await tester.tap(find.text('???'));
     await tester.pump();
-    expect(find.text('아직 잡지 못한 몬스터다. 던전에서 정답을 맞혀 잡아 봐.'), findsOneWidget);
+    expect(find.text('아직 소탕하지 못한 버그예요. 작전 구역에서 정답을 맞혀 잡아 보세요.'), findsOneWidget);
     expect(find.textContaining('REVIEW'), findsNothing);
   });
 
   testWidgets('empty state', (tester) async {
     await _pump(tester, FakeGameApi());
-    expect(find.textContaining('아직 도감이 비어 있다'), findsOneWidget);
+    expect(find.textContaining('아직 도감이 비어 있어요'), findsOneWidget);
   });
 
   testWidgets('error state retries', (tester) async {
     final api = FakeGameApi()
       ..collectionResult = GameApiException(GameApiException.offline);
     await _pump(tester, api);
-    expect(find.text('도감을 불러오지 못했다'), findsOneWidget);
+    expect(find.text('도감을 불러오지 못했어요'), findsOneWidget);
     api.collectionResult = _entries;
     await tester.tap(find.text('다시 시도'));
     await tester.pump();

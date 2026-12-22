@@ -211,7 +211,7 @@ void main() {
     expect(find.text('아이디는 영문, 숫자, 한글, _ . - 만 쓸 수 있어요'), findsNothing);
   });
 
-  const tags = ['💬 채팅', '🏰 위키 던전', '📒 공동 장부', '📸 크리스마스 네컷'];
+  const tags = ['💬 채팅', '🪖 개발 위키던전', '📒 공동 장부', '📸 크리스마스 네컷'];
 
   testWidgets('소개에 네 놀거리가 고르게 있고 폰에서 태그가 넘치지 않는다', (tester) async {
     await pump(tester, const Size(390, 844));

@@ -62,14 +62,14 @@ class VillageGame extends FlameGame<TapWorld> with KeyboardEvents {
   static const fenceTiles = [(2, 8), (3, 8), (4, 8), (5, 8), (6, 8), (7, 8)];
 
   static const names = {
-    'k8s': '쿠버네티스 성',
-    'jvm': 'JVM 대장간',
-    'db': 'DB 도서관',
-    'net': '네트워크 요새',
-    'build': '빌드 공방',
+    'k8s': '쿠버네티스 지휘소',
+    'jvm': 'JVM 정비창',
+    'db': 'DB 보급고',
+    'net': '네트워크 통신소',
+    'build': '빌드 조립창',
     'ops': '운영 관제탑',
-    'ai': 'AI 연구소',
-    'shell': '셸 동굴',
+    'ai': 'AI 분석실',
+    'shell': '셸 지하벙커',
   };
 
   late final StudentAvatar avatar;
@@ -105,7 +105,8 @@ class VillageGame extends FlameGame<TapWorld> with KeyboardEvents {
 
   /// 캔버스 글자 스타일. 앱 테마의 글꼴(Noto Sans KR)을 따른다. 기본 글꼴로 그리면
   /// CanvasKit에서 한글이 □로 남는다. 위젯에 붙기 전에는 기본 글꼴.
-  TextStyle labelStyle(double size, Color color) {
+  TextStyle labelStyle(double size, Color color,
+      {FontWeight weight = FontWeight.w600, double letterSpacing = 0}) {
     final context = buildContext;
     final family = context == null
         ? null
@@ -113,13 +114,14 @@ class VillageGame extends FlameGame<TapWorld> with KeyboardEvents {
     return TextStyle(
       fontFamily: family,
       fontSize: size,
-      fontWeight: FontWeight.w600,
+      fontWeight: weight,
+      letterSpacing: letterSpacing,
       color: color,
     );
   }
 
   @override
-  Color backgroundColor() => const Color(0xFF9DDC85);
+  Color backgroundColor() => const Color(0xFF9AA36A);
 
   @override
   Future<void> onLoad() async {
@@ -331,40 +333,49 @@ final movementKeys = {
   return null;
 }
 
-/// 탭한 목적지 칸 표시.
+/// 탭한 목적지 칸 표시(조준선 네 모서리 + 가운데 점).
 class _TargetMarker extends Component {
   _TargetMarker(this.grid) : super(priority: -0x7fffff0);
 
   final TopDownGrid grid;
   (int, int)? _goal;
-  RRect _box = RRect.zero;
+  final _reticle = Path();
+  Offset _center = Offset.zero;
   (int, int)? get goal => _goal;
   set goal((int, int)? g) {
     if (g == _goal) return;
     _goal = g;
     if (g == null) return;
     final c = grid.toScreen(g.$1, g.$2);
-    _box = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-          center: Offset(c.x, c.y),
-          width: grid.tile * 0.78,
-          height: grid.tile * 0.78),
-      Radius.circular(grid.tile * 0.22),
-    );
+    _center = Offset(c.x, c.y);
+    final h = grid.tile * 0.39;
+    final k = grid.tile * 0.16;
+    _reticle.reset();
+    for (final (sx, sy) in const [(-1, -1), (1, -1), (-1, 1), (1, 1)]) {
+      final x = c.x + sx * h, y = c.y + sy * h;
+      _reticle
+        ..moveTo(x - sx * k, y)
+        ..lineTo(x, y)
+        ..lineTo(x, y - sy * k);
+    }
   }
 
   final _paint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2.5
-    ..color = const Color(0xCC6C8CFF);
+    ..strokeCap = StrokeCap.square
+    ..color = const Color(0xE6E3A72F);
+  final _dot = Paint()..color = const Color(0xE6E3A72F);
 
   @override
   void render(Canvas canvas) {
-    if (_goal != null) canvas.drawRRect(_box, _paint);
+    if (_goal == null) return;
+    canvas.drawPath(_reticle, _paint);
+    canvas.drawCircle(_center, 2.5, _dot);
   }
 }
 
-/// 흰 울타리 한 줄(장식). 아래 변 y로 정렬해 그 칸에 선 학생 다리를 가린다.
+/// 모래주머니 방벽 한 줄(장식). 아래 변 y로 정렬해 그 칸에 선 요원 다리를 가린다.
 class _Fence extends PositionComponent
     with HasGameReference<VillageGame>, OffscreenCulling<VillageGame> {
   _Fence(TopDownGrid grid, List<(int, int)> tiles) {
@@ -377,41 +388,55 @@ class _Fence extends PositionComponent
       top = y;
       left = left < x ? left : x;
       right = right > x + t ? right : x + t;
-      for (final rail in [
-        Rect.fromLTWH(x, y + 6 * u, t, 3 * u),
-        Rect.fromLTWH(x, y + 13 * u, t, 3 * u),
-        Rect.fromLTWH(x + 3 * u, y + u, 4 * u, 20 * u),
+      // 두 줄로 엇갈려 쌓은 모래주머니(한 칸에 아래 2개, 위 2개).
+      for (final bag in [
+        Rect.fromLTWH(x, y + 12 * u, 16.5 * u, 9 * u),
+        Rect.fromLTWH(x + 15.5 * u, y + 12 * u, 16.5 * u, 9 * u),
+        Rect.fromLTWH(x + 7.5 * u, y + 4 * u, 16.5 * u, 9 * u),
+        Rect.fromLTWH(x - 8.5 * u, y + 4 * u, 16.5 * u, 9 * u),
       ]) {
-        parts.add(RRect.fromRectAndRadius(rail, Radius.circular(1.5 * u)));
+        if (bag.left < tiles.first.$1 * t) continue;
+        parts.add(RRect.fromRectAndRadius(bag, Radius.circular(4.5 * u)));
       }
     }
-    // 끝 기둥.
-    parts.add(RRect.fromRectAndRadius(
-        Rect.fromLTWH(right - 4 * u, top + u, 4 * u, 20 * u),
-        Radius.circular(1.5 * u)));
     position = Vector2(left, top);
     size = Vector2(right - left, 23 * u);
-    // 그림은 생성 때 한 번만 Path 둘(나무·그림자)로 합친다.
+    // 자루는 아래 줄부터 하나씩 칠해 위 줄이 아래 줄 테두리를 덮게 한다.
+    parts.sort((a, b) => b.top.compareTo(a.top));
     for (final p in parts) {
-      _wood.addRRect(p.shift(Offset(-left, -top)));
+      _bags.add(p.shift(Offset(-left, -top)));
       _shadow.addRRect(p.shift(Offset(-left, 2 - top)));
+      _seams.addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTWH(p.left + 4 * u - left, p.top + 2 * u - top,
+              p.width - 8 * u, 1.6 * u),
+          Radius.circular(u)));
     }
     priority = TopDownGrid.depth(top + size.y);
   }
 
-  final _wood = Path();
+  final _bags = <RRect>[];
+  final _seams = Path();
   final _shadow = Path();
 
   @override
   bool get cullsStatically => true;
 
-  static final _shadowPaint = Paint()..color = const Color(0x1F000000);
-  static final _woodPaint = Paint()..color = const Color(0xFFFFFFFF);
+  static final _shadowPaint = Paint()..color = const Color(0x332A2D26);
+  static final _bagPaint = Paint()..color = const Color(0xFFC3B091);
+  static final _edgePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1
+    ..color = const Color(0xFF8F7D5C);
+  static final _seamPaint = Paint()..color = const Color(0x40FFFFFF);
 
   @override
   void render(Canvas canvas) {
     canvas.drawPath(_shadow, _shadowPaint);
-    canvas.drawPath(_wood, _woodPaint);
+    for (final b in _bags) {
+      canvas.drawRRect(b, _bagPaint);
+      canvas.drawRRect(b, _edgePaint);
+    }
+    canvas.drawPath(_seams, _seamPaint);
   }
 }
 
@@ -472,12 +497,12 @@ class _Building extends PositionComponent
 
   Paint? _paint;
   static final _closedPaint = Paint()..color = const Color(0x73FFFFFF);
-  static final _postPaint = Paint()..color = const Color(0xFF8A6A4A);
-  static final _boardPaint = Paint()..color = const Color(0xFFFFF8EE);
+  static final _postPaint = Paint()..color = const Color(0xFF3B4035);
+  static final _boardPaint = Paint()..color = const Color(0xFFE6DCC0);
   static final _boardEdge = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.5
-    ..color = const Color(0xFFC9B48A);
+    ..color = const Color(0xFF2A2D26);
 
   TextPainter? _signText;
 
@@ -485,14 +510,14 @@ class _Building extends PositionComponent
 
   /// 깃발을 꽂을 지붕 위 자리(건물 SVG 좌표, 깃발 왼쪽 위).
   static const flagSpots = {
-    'k8s': (60.0, -4.0),
-    'jvm': (104.0, -14.0),
-    'db': (106.0, -10.0),
-    'net': (60.0, -4.0),
-    'build': (100.0, -4.0),
-    'ops': (32.0, 8.0),
-    'ai': (108.0, 0.0),
-    'shell': (100.0, 4.0),
+    'k8s': (14.0, 16.0),
+    'jvm': (24.0, 29.0),
+    'db': (110.0, 30.0),
+    'net': (66.0, 46.0),
+    'build': (40.0, 18.0),
+    'ops': (14.0, 70.0),
+    'ai': (14.0, 66.0),
+    'shell': (60.0, 36.0),
   };
 
   @override
@@ -518,7 +543,8 @@ class _Building extends PositionComponent
       final tp = _signText = TextPainter(
         text: TextSpan(
           text: '$count명',
-          style: game.labelStyle(10, const Color(0xFF3B4A6B)),
+          style: game.labelStyle(10, const Color(0xFF2A2D26),
+              weight: FontWeight.w700),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -527,7 +553,7 @@ class _Building extends PositionComponent
             center: _signBase.translate(0, -20),
             width: tp.width + 12,
             height: tp.height + 6),
-        const Radius.circular(4),
+        const Radius.circular(2),
       );
       _signTextAt = board.center - Offset(tp.width / 2, tp.height / 2);
     }
@@ -538,8 +564,8 @@ class _Building extends PositionComponent
   }
 }
 
-/// 건물 위 이름 칩. 바로 위 칸의 나무보다 앞에, 그 칸에 선 학생보다는 뒤에
-/// 그린다(칩이 학생을 가리지 않게).
+/// 시설 위 이름 표찰(스텐실 철판). 바로 위 칸의 나무보다 앞에, 그 칸에 선
+/// 요원보다는 뒤에 그린다(표찰이 요원을 가리지 않게).
 class _BuildingLabel extends PositionComponent
     with HasGameReference<VillageGame>, OffscreenCulling<VillageGame> {
   _BuildingLabel(this.building)
@@ -560,17 +586,19 @@ class _BuildingLabel extends PositionComponent
   static const _contentTop = {
     'k8s': 0.0,
     'jvm': 2.0,
-    'db': 8.0,
+    'db': 30.0,
     'net': 0.0,
-    'build': 2.0,
-    'ops': 2.0,
-    'ai': 30.0,
-    'shell': 22.0,
+    'build': 10.0,
+    'ops': 0.0,
+    'ai': 39.0,
+    'shell': 54.0,
   };
 
-  static final _chip = Paint()..color = const Color(0xFFFFFFFF);
-  static final _chipShadow = Paint()..color = const Color(0x1F3B4A6B);
-  static final _closedChip = Paint()..color = const Color(0xFFFFB347);
+  static final _chip = Paint()..color = const Color(0xF22A2D26);
+  static final _chipShadow = Paint()..color = const Color(0x40000000);
+  static final _tick = Paint()..color = const Color(0xFFE3A72F);
+  static final _rivet = Paint()..color = const Color(0x66E6DCC0);
+  static final _closedChip = Paint()..color = const Color(0xFFE3A72F);
 
   @override
   void onMount() {
@@ -582,8 +610,13 @@ class _BuildingLabel extends PositionComponent
 
   // onMount 중에도(isMounted 전) 앱 글꼴을 쓰도록 부모가 있으면 게임에서 고른다.
   TextStyle _style(double size, Color color) => parent != null
-      ? game.labelStyle(size, color)
-      : TextStyle(fontSize: size, fontWeight: FontWeight.w600, color: color);
+      ? game.labelStyle(size, color,
+          weight: FontWeight.w800, letterSpacing: 0.8)
+      : TextStyle(
+          fontSize: size,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.8,
+          color: color);
 
   void refresh() {
     final s = building.state;
@@ -596,20 +629,20 @@ class _BuildingLabel extends PositionComponent
     _name = TextPainter(
       text: TextSpan(
         text: s?.cleared == true ? '${building.name} ✓' : building.name,
-        style: _style(12, const Color(0xFF3B4A6B)),
+        style: _style(12, const Color(0xFFE6DCC0)),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     _closed = (s != null && !s.open)
         ? (TextPainter(
             text: TextSpan(
-              text: '공사 중',
-              style: _style(11, const Color(0xFFFFFFFF)),
+              text: '준비 중',
+              style: _style(11, const Color(0xFF2A2D26)),
             ),
             textDirection: TextDirection.ltr,
           )..layout())
         : null;
-    final w = _name!.width + 24;
+    final w = _name!.width + 30;
     size = Vector2(w, _closed == null ? 24 : 48);
     if (isMounted) refreshCullBounds();
   }
@@ -619,17 +652,19 @@ class _BuildingLabel extends PositionComponent
     final name = _name;
     if (name == null) return;
     final chip = RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, size.x, 24), const Radius.circular(12));
+        Rect.fromLTWH(0, 0, size.x, 24), const Radius.circular(3));
     canvas.drawRRect(chip.shift(const Offset(0, 3)), _chipShadow);
     canvas.drawRRect(chip, _chip);
+    canvas.drawRect(const Rect.fromLTWH(0, 5, 3, 14), _tick);
+    canvas.drawCircle(const Offset(8, 12), 1.4, _rivet);
+    canvas.drawCircle(Offset(size.x - 6, 12), 1.4, _rivet);
     name.paint(
-        canvas, Offset((size.x - name.width) / 2, (24 - name.height) / 2));
+        canvas, Offset((size.x - name.width) / 2 + 1, (24 - name.height) / 2));
     final closed = _closed;
     if (closed != null) {
       final w = closed.width + 18;
       final c = RRect.fromRectAndRadius(
-          Rect.fromLTWH((size.x - w) / 2, 28, w, 20),
-          const Radius.circular(10));
+          Rect.fromLTWH((size.x - w) / 2, 28, w, 20), const Radius.circular(3));
       canvas.drawRRect(c, _closedChip);
       closed.paint(canvas,
           Offset((size.x - closed.width) / 2, 28 + (20 - closed.height) / 2));

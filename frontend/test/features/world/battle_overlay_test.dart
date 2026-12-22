@@ -131,7 +131,7 @@ void main() {
       expect(find.byKey(ValueKey('choice_$i')), findsOneWidget);
     }
     expect(find.text('보스까지 2마리'), findsOneWidget);
-    expect(find.text('처치 3/5'), findsOneWidget);
+    expect(find.text('소탕 3/5'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('choice_2')));
     await tester.tap(find.byKey(const ValueKey('choice_2')));
     expect(taps, [2]);
@@ -161,7 +161,7 @@ void main() {
     expect(find.textContaining('MaxRAMPercentage ✓'), findsOneWidget);
     expect(find.textContaining('GC 알고리즘 ✗'), findsOneWidget);
     expect(find.text('HP 75/100'), findsOneWidget);
-    expect(find.text('몬스터의 공격! 25 피해'), findsOneWidget);
+    expect(find.text('버그의 반격! 25 피해'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('battle_continue')));
     await tester.tap(find.byKey(const ValueKey('battle_continue')));
     expect(continued, 1);
@@ -203,7 +203,7 @@ void main() {
 
   testWidgets('shows the encounter line in the message box', (tester) async {
     await tester.pumpWidget(_host());
-    expect(find.textContaining('야생의 OOM 슬라임이 나타났다!', findRichText: true),
+    expect(find.textContaining('전방에 OOM 슬라임이 나타났어요!', findRichText: true),
         findsOneWidget);
   });
 
@@ -243,39 +243,39 @@ void main() {
   testWidgets('message picks 가/를 for names without a final consonant',
       (tester) async {
     await tester.pumpWidget(_host(encounter: named('해파리')));
-    expect(rich('야생의 해파리가 나타났다!'), findsOneWidget);
+    expect(rich('전방에 해파리가 나타났어요!'), findsOneWidget);
     await tester.pumpWidget(_host(
         encounter: named('해파리'), selected: 1, result: answered(correct: true)));
-    expect(rich('해파리를 물리쳤다!'), findsOneWidget);
-    expect(rich('정답이다!'), findsOneWidget);
+    expect(rich('해파리를 소탕했어요!'), findsOneWidget);
+    expect(rich('정답이에요!'), findsOneWidget);
   });
 
   testWidgets('message uses 이(가)/을(를) for non-Hangul names', (tester) async {
     await tester.pumpWidget(_host(encounter: named('OOM')));
-    expect(rich('야생의 OOM이(가) 나타났다!'), findsOneWidget);
+    expect(rich('전방에 OOM이(가) 나타났어요!'), findsOneWidget);
     await tester.pumpWidget(_host(
         encounter: named('OOM'),
         selected: 1,
         result: answered(correct: true, cleared: true)));
-    expect(rich('OOM을(를) 물리쳤다!'), findsOneWidget);
-    expect(rich('던전을 정복했다!'), findsOneWidget);
+    expect(rich('OOM을(를) 소탕했어요!'), findsOneWidget);
+    expect(rich('구역을 확보했어요!'), findsOneWidget);
   });
 
   testWidgets('wrong answer shows the counterattack line', (tester) async {
     await tester.pumpWidget(_host(selected: 0, result: _wrong));
     expect(rich('OOM 슬라임의 공격! HP -25'), findsOneWidget);
-    expect(rich('아래 해설을 읽어 보자.'), findsOneWidget);
+    expect(rich('아래 해설을 읽어 보세요.'), findsOneWidget);
     await tester.pumpWidget(
         _host(selected: 0, result: answered(correct: false, failed: true)));
-    expect(rich('HP를 모두 잃었다…'), findsOneWidget);
+    expect(rich('HP를 모두 잃었어요.'), findsOneWidget);
   });
 
   testWidgets('boss gets its own message and badge', (tester) async {
     await tester.pumpWidget(_host(encounter: _boss));
-    expect(find.textContaining('보스 힙 드래곤이 앞을 막아섰다!', findRichText: true),
+    expect(find.textContaining('보스 힙 드래곤이 길을 막았어요!', findRichText: true),
         findsOneWidget);
     expect(find.text('보스전'), findsOneWidget);
-    expect(find.text('보스전 · HP를 모두 깎자'), findsOneWidget);
+    expect(find.text('보스전 · HP를 모두 깎아요'), findsOneWidget);
   });
 
   testWidgets('student back view defaults to boy', (tester) async {
@@ -335,15 +335,15 @@ void main() {
         selected: 1,
         result: answered(correct: true, defeated: false, damage: 15)));
     expect(find.text('15 데미지!'), findsOneWidget);
-    expect(rich('OOM 슬라임에게 공격이 먹혔다!'), findsOneWidget);
+    expect(rich('OOM 슬라임에게 공격이 먹혔어요!'), findsOneWidget);
     expect(find.text('다음 문제'), findsOneWidget);
     await tester.pumpWidget(_host(
         selected: 1,
         result: answered(
             correct: true, defeated: true, damage: 30, critical: true)));
     expect(find.text('치명타! 30 데미지!'), findsOneWidget);
-    expect(rich('OOM 슬라임을 물리쳤다!'), findsOneWidget);
-    expect(find.text('계속 걷기'), findsOneWidget);
+    expect(rich('OOM 슬라임을 소탕했어요!'), findsOneWidget);
+    expect(find.text('수색 계속'), findsOneWidget);
   });
 
   testWidgets('review shows progress and no damage line on a wrong answer',
@@ -356,7 +356,7 @@ void main() {
         selected: 0,
         result: answered(correct: false, defeated: false, review: true)));
     expect(find.byKey(const ValueKey('battle_damage')), findsNothing);
-    expect(rich('OOM 슬라임이 버텼다.'), findsOneWidget);
+    expect(rich('OOM 슬라임이 버텼어요.'), findsOneWidget);
     expect(find.textContaining('MaxRAMPercentage ✓'), findsOneWidget);
     expect(find.text('다음 문제'), findsOneWidget);
   });

@@ -9,6 +9,7 @@ import 'look_picker.dart';
 import 'state/game_api.dart';
 import 'state/game_models.dart';
 import 'state/world_provider.dart';
+import 'world_theme.dart';
 
 /// `/world`. 마을 게임을 이 페이지 수명 동안 소유한다(주인공 그림을 바꾸면 새로
 /// 만든다). 던전이나 관리자 페이지를 위에 띄우는 동안에는 엔진을 멈춘다.
@@ -160,7 +161,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
     } on GameApiException {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('캐릭터를 저장하지 못했다. 이번 접속에서만 이 학생으로 다닌다.')));
+          const SnackBar(content: Text('캐릭터를 저장하지 못했어요. 이번 접속에서만 이 요원으로 다녀요.')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -188,7 +189,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
           tooltip: '채팅으로',
           onPressed: _back,
         ),
-        title: const Text('위키 던전 마을'),
+        title: const Text('개발 위키던전 기지'),
         actions: [
           IconButton(
             icon: const Icon(Icons.menu_book_outlined),
@@ -203,7 +204,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
             ),
           if (village != null)
             PopupMenuButton<void>(
-              tooltip: '마을 메뉴',
+              tooltip: '기지 메뉴',
               itemBuilder: (_) => [
                 PopupMenuItem<void>(
                   onTap: _openPicker,
@@ -228,7 +229,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xFFE6F5FF), Color(0xFFDDF2D2)],
+                  colors: [Color(0xFFB9B794), Color(0xFFA3AD72)],
                 ),
               ),
               child: SizedBox.expand(),
@@ -243,10 +244,11 @@ class _WorldPageState extends ConsumerState<WorldPage> {
               right: 12,
               child: Material(
                 elevation: 2,
-                borderRadius: BorderRadius.circular(12),
+                color: MilColors.of(context).card,
+                borderRadius: BorderRadius.circular(4),
                 child: ListTile(
                   leading: const Icon(Icons.cloud_off_outlined),
-                  title: const Text('던전 정보를 불러오지 못했다'),
+                  title: const Text('작전 정보를 불러오지 못했어요'),
                   trailing: TextButton(
                     onPressed: () => ref.invalidate(worldProvider),
                     child: const Text('다시 시도'),
@@ -269,7 +271,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
   }
 }
 
-/// 광장 분수의 랭킹 게시판.
+/// 연병장 게양대의 랭킹 게시판.
 class LeaderboardSheet extends ConsumerWidget {
   const LeaderboardSheet({super.key});
 
@@ -286,8 +288,9 @@ class LeaderboardSheet extends ConsumerWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('광장 랭킹',
-                  style: Theme.of(context).textTheme.titleMedium),
+              child: Text('연병장 랭킹',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800, letterSpacing: 0.8)),
             ),
             Flexible(
               child: board.when(
@@ -297,12 +300,12 @@ class LeaderboardSheet extends ConsumerWidget {
                 ),
                 error: (_, __) => const Padding(
                   padding: EdgeInsets.all(32),
-                  child: Center(child: Text('랭킹을 불러오지 못했다')),
+                  child: Center(child: Text('랭킹을 불러오지 못했어요')),
                 ),
                 data: (rows) => rows.isEmpty
                     ? const Padding(
                         padding: EdgeInsets.all(32),
-                        child: Center(child: Text('아직 기록이 없다')),
+                        child: Center(child: Text('아직 기록이 없어요')),
                       )
                     : ListView.builder(
                         shrinkWrap: true,
@@ -310,10 +313,10 @@ class LeaderboardSheet extends ConsumerWidget {
                         itemBuilder: (_, i) {
                           final r = rows[i];
                           return ListTile(
-                            leading: CircleAvatar(child: Text('${i + 1}')),
+                            leading: _Rank(i + 1),
                             title: Text(r.username),
                             subtitle: Text('정답 ${r.correctCount}개'),
-                            trailing: Text('던전 ${r.clearedCount}곳'),
+                            trailing: Text('구역 ${r.clearedCount}곳'),
                           );
                         },
                       ),
@@ -322,6 +325,30 @@ class LeaderboardSheet extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 순위 표찰. 1~3위는 앰버, 나머지는 올리브.
+class _Rank extends StatelessWidget {
+  const _Rank(this.rank);
+  final int rank;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = rank <= 3;
+    return Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: top ? Mil.amber : Mil.olive,
+        borderRadius: BorderRadius.circular(3),
+      ),
+      child: Text('$rank',
+          style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: top ? Mil.charcoal : Mil.sand)),
     );
   }
 }

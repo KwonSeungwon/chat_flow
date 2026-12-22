@@ -10,6 +10,7 @@ import 'state/game_api.dart';
 import 'state/game_models.dart';
 import 'state/run_notifier.dart';
 import 'state/world_provider.dart';
+import 'world_theme.dart';
 
 const battleOverlayKey = 'battle';
 
@@ -127,15 +128,15 @@ class _DungeonPageState extends ConsumerState<DungeonPage> {
         _onCleared();
       case RunPhase.failed:
         _game.overlays.remove(battleOverlayKey);
-        _endWith('기절했다…', 'HP를 모두 잃었다. 마을로 돌아간다.');
+        _endWith('작전 실패', 'HP를 모두 잃었어요. 기지로 복귀해요.');
       case RunPhase.ended:
         _game.overlays.remove(battleOverlayKey);
         _onEnded();
       case RunPhase.expired:
         _game.overlays.remove(battleOverlayKey);
-        _endWith('던전이 무너졌다', '시간이 너무 지나 던전이 사라졌다. 마을로 돌아간다.');
+        _endWith('작전 시간 초과', '시간이 너무 지나 작전이 끝났어요. 기지로 복귀해요.');
       case RunPhase.closed:
-        _leave(snack: '아직 공사 중인 건물이다. 문제가 더 모이면 열린다.');
+        _leave(snack: '아직 준비 중인 구역이에요. 문제가 더 모이면 열려요.');
       case RunPhase.error:
         _leave();
       case RunPhase.starting:
@@ -161,21 +162,21 @@ class _DungeonPageState extends ConsumerState<DungeonPage> {
     if (cleared) {
       await _onCleared();
     } else {
-      await _endWith('판이 끝났다', '이번 판은 이미 끝났다. 마을로 돌아간다.');
+      await _endWith('작전 종료', '이번 작전은 이미 끝났어요. 기지로 복귀해요.');
     }
   }
 
   Future<void> _onCleared() async {
     _graduatedBefore ??= ref.read(worldProvider).valueOrNull?.me.graduated;
     ref.invalidate(worldProvider);
-    await _dialog('클리어!', '$_name의 보스를 물리치고 깃발을 꽂았다.');
+    await _dialog('구역 확보!', '$_name의 보스 버그를 소탕하고 깃발을 꽂았어요.');
     if (!mounted) return;
     if (_graduatedBefore != true) {
       try {
         final me = await ref.read(gameApiProvider).me();
         if (!mounted) return;
         if (me.graduated) {
-          await _dialog('졸업!', '학사모를 받았다. 던전 ${me.total}곳을 모두 정복했다.');
+          await _dialog('수료!', '작전 구역 ${me.total}곳을 모두 확보해 수료 휘장을 받았어요.');
         }
       } on GameApiException {
         // 졸업 여부는 마을로 돌아가면 다시 읽는다.
@@ -238,10 +239,10 @@ class _DungeonPageState extends ConsumerState<DungeonPage> {
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('던전에서 나갈까?'),
+        title: const Text('작전에서 나갈까요?'),
         content:
-            Text('이번 판의 처치 ${s.kills}/${s.killsToBoss}와 HP ${s.hp}/${s.maxHp}는 '
-                '사라진다. 지금까지 푼 문제 기록은 남는다.'),
+            Text('이번 판 기록(소탕 ${s.kills}/${s.killsToBoss}, HP ${s.hp}/${s.maxHp})은 '
+                '사라져요. 지금까지 푼 문제 기록은 남아요.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -296,12 +297,13 @@ class _DungeonPageState extends ConsumerState<DungeonPage> {
           title: Text(_name),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
-            tooltip: '마을로',
+            tooltip: '기지로',
             onPressed: _requestExit,
           ),
           actions: [
             TextButton.icon(
               key: const ValueKey('dungeon_exit'),
+              style: TextButton.styleFrom(foregroundColor: Mil.sand),
               onPressed: _requestExit,
               icon: const Icon(Icons.logout),
               label: const Text('나가기'),
