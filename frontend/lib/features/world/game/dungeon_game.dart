@@ -14,7 +14,7 @@ import 'top_down_grid.dart';
 import 'village_game.dart' show directionFromKeys, movementKeys;
 import 'world_sprite.dart';
 
-/// 건물 안 던전 방(위에서 본 12×12칸). 걸음마다 [EncounterCounter]를 돌려
+/// 시설 안 작전 구역(위에서 본 12×12칸 벙커). 걸음마다 [EncounterCounter]를 돌려
 /// 인카운터가 나면 그 자리에서 멈추고 [onEncounter]를 부른다. 이동은 [resume]까지 멈춘다.
 ///
 /// 게임 하나는 GameWidget 하나의 수명 동안만 쓴다. 위젯이 dispose되면
@@ -45,16 +45,16 @@ class DungeonGame extends FlameGame<TapWorld> with KeyboardEvents {
   /// 방 안의 기둥(걸을 수 없음).
   static const pillars = {(3, 3), (8, 3), (3, 8), (8, 8)};
 
-  /// 건물별 강조색(바닥·깔개·깃발·기둥 띠). 마을 지붕 색과 같다.
+  /// 구역별 표지색(통로 화살표·깃발·지도). 기지 시설 표찰 색과 같다.
   static const accents = {
-    'k8s': Color(0xFFFF7A6B),
-    'jvm': Color(0xFFF0A35B),
-    'db': Color(0xFF6C8CFF),
-    'net': Color(0xFF34C3B5),
-    'build': Color(0xFFFFD34D),
-    'ops': Color(0xFF9B7BFF),
-    'ai': Color(0xFF5BD1E8),
-    'shell': Color(0xFF5BD18A),
+    'k8s': Color(0xFFC0583F),
+    'jvm': Color(0xFFC98A3A),
+    'db': Color(0xFF5C7FA8),
+    'net': Color(0xFF3F9A8C),
+    'build': Color(0xFFD2A93A),
+    'ops': Color(0xFF8A6BB0),
+    'ai': Color(0xFF4FA3B8),
+    'shell': Color(0xFF5E9A5A),
   };
 
   /// 뒷벽 높이(바닥 위쪽, 월드 px).
@@ -101,7 +101,7 @@ class DungeonGame extends FlameGame<TapWorld> with KeyboardEvents {
   @visibleForTesting
   int pillarDepth((int, int) tile) => _pillars[tile]!.priority;
 
-  /// 배틀 중: 학생이 그 자리에 멈추고 입력을 받지 않는다.
+  /// 배틀 중: 요원이 그 자리에 멈추고 입력을 받지 않는다.
   void pause() {
     _paused = true;
     _heldDir = null;
@@ -118,7 +118,7 @@ class DungeonGame extends FlameGame<TapWorld> with KeyboardEvents {
     if (isLoaded) avatar.frozen = false;
   }
 
-  /// 보스 단계면 방을 어둡게 하고 안쪽 아치에 붉은 빛을 켠다.
+  /// 보스 단계면 방을 어둡게 하고 안쪽 방폭문에 붉은 경광등을 켠다.
   void setBossPhase(bool boss) {
     if (_boss == boss) return;
     _boss = boss;
@@ -129,7 +129,7 @@ class DungeonGame extends FlameGame<TapWorld> with KeyboardEvents {
     }
   }
 
-  Color get _accent => accents[dungeonId] ?? const Color(0xFF6C8CFF);
+  Color get _accent => accents[dungeonId] ?? const Color(0xFFC98A3A);
 
   @override
   Color backgroundColor() => _RoomPainter.outsideOf(_accent);
@@ -273,7 +273,7 @@ Color _dim(Color c, bool boss) {
   return Color.from(alpha: c.a, red: c.r * k, green: c.g * k, blue: c.b * k);
 }
 
-/// 바닥·벽·깔개·창·깃발을 Picture로 굽는다. 보스 단계 전환 때만 다시 굽는다.
+/// 바닥·벽·통로·지도·깃발을 Picture로 굽는다. 보스 단계 전환 때만 다시 굽는다.
 class _DungeonRoom extends Component {
   _DungeonRoom(this.accent) : super(priority: -0x7ffffff);
 
@@ -305,6 +305,29 @@ class _DungeonRoom extends Component {
   }
 }
 
+const _amber = Color(0xFFE3A72F);
+const _charcoal = Color(0xFF2A2D26);
+
+/// [rect] 안을 노랑·차콜 사선 띠로 칠한다.
+void _hazard(Canvas canvas, Rect rect, bool boss, {double stripe = 10}) {
+  canvas.save();
+  canvas.clipRect(rect);
+  canvas.drawRect(rect, Paint()..color = _dim(_amber, boss));
+  final dark = Paint()..color = _dim(_charcoal, boss);
+  final h = rect.height;
+  for (var x = rect.left - h; x < rect.right + h; x += stripe * 2) {
+    canvas.drawPath(
+        Path()
+          ..moveTo(x, rect.bottom)
+          ..lineTo(x + h, rect.top)
+          ..lineTo(x + h + stripe, rect.top)
+          ..lineTo(x + stripe, rect.bottom)
+          ..close(),
+        dark);
+  }
+  canvas.restore();
+}
+
 class _RoomPainter {
   _RoomPainter(this.canvas, this.accent, this.boss);
 
@@ -322,14 +345,12 @@ class _RoomPainter {
   static const capH = 14.0;
   static const rimH = 16.0;
 
-  /// 방 바깥(어두운 복도) 색.
+  /// 방 바깥(어두운 갱도) 색.
   static Color outsideOf(Color accent) =>
-      Color.lerp(const Color(0xFF39354F), accent, 0.10)!;
+      Color.lerp(const Color(0xFF23261F), accent, 0.08)!;
 
   Color _mix(int base, double t) =>
       _dim(Color.lerp(Color(base), accent, t)!, boss);
-  Color _tint(Color c, double toWhite) =>
-      _dim(Color.lerp(c, const Color(0xFFFFFFFF), toWhite)!, boss);
 
   Paint _fill(Color c) => Paint()
     ..color = c
@@ -342,305 +363,301 @@ class _RoomPainter {
         _fill(_dim(outsideOf(accent), boss)));
     _shell();
     _floor();
-    _rug();
+    _walkway();
     _backWall();
     _innerShadows();
-    _doormat();
+    _entryPlate();
     if (boss) _bossGlow();
   }
 
-  /// 방 전체 그림자와 옆·아래 벽(둥근 모서리 껍데기).
+  /// 방 전체 그림자와 옆·아래 콘크리트 벽.
   void _shell() {
     final shell = RRect.fromRectAndRadius(
         const Rect.fromLTRB(-sideW, -wallH - capH, w + sideW, w + rimH),
-        const Radius.circular(22));
+        const Radius.circular(8));
     canvas.drawRRect(
         shell.shift(const Offset(0, 10)),
         Paint()
-          ..color = const Color(0x40000000)
+          ..color = const Color(0x59000000)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14));
     canvas.drawRRect(
         shell,
         Paint()
           ..shader = Gradient.linear(
               const Offset(0, -wallH), const Offset(0, w + rimH), [
-            _mix(0xFFCFC6DE, 0.18),
-            _mix(0xFFB4A9C8, 0.22),
+            _mix(0xFF8F8A77, 0.05),
+            _mix(0xFF6E6A5B, 0.06),
           ]));
-    // 껍데기 윗면의 밝은 둘레선.
     canvas.drawRRect(
         shell.deflate(1.5),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.2
-          ..color = _tint(_mix(0xFFE9E3F2, 0.1), 0.3).withValues(alpha: 0.7));
+          ..color = _dim(const Color(0x59FFFFFF), boss));
   }
 
-  /// 둥근 모서리 바닥 타일. 줄눈 색 위에 두 가지 색을 체크로 깐다.
+  /// 강철 바닥판. 칸마다 판 하나, 네 모서리에 리벳.
   void _floor() {
     canvas.drawRect(
-        const Rect.fromLTWH(0, 0, w, w), _fill(_mix(0xFFE9DFD3, 0.20)));
+        const Rect.fromLTWH(0, 0, w, w), _fill(_mix(0xFF4D5045, 0.04)));
     final a = Path();
     final b = Path();
+    final rivets = Path();
     for (var r = 0; r < n; r++) {
       for (var c = 0; c < n; c++) {
         final rect = Rect.fromLTWH(c * s + 1.5, r * s + 1.5, s - 3, s - 3);
-        ((c + r).isEven ? a : b)
-            .addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(6)));
+        ((c * 7 + r * 3) % 5 == 0 ? b : a)
+            .addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(2)));
+        for (final o in [
+          rect.topLeft + const Offset(4, 4),
+          rect.topRight + const Offset(-4, 4),
+          rect.bottomLeft + const Offset(4, -4),
+          rect.bottomRight + const Offset(-4, -4),
+        ]) {
+          rivets.addOval(Rect.fromCircle(center: o, radius: 1.3));
+        }
       }
     }
-    canvas.drawPath(a, _fill(_mix(0xFFF7F2EA, 0.13)));
-    canvas.drawPath(b, _fill(_mix(0xFFF2EBE1, 0.17)));
-    // 타일 위쪽의 옅은 빛.
-    final shine = Path();
-    for (var r = 0; r < n; r++) {
-      for (var c = 0; c < n; c++) {
-        shine.addRRect(RRect.fromRectAndRadius(
-            Rect.fromLTWH(c * s + 7, r * s + 6, s - 14, 5),
-            const Radius.circular(3)));
-      }
-    }
-    canvas.drawPath(shine, _fill(Color(boss ? 0x0AFFFFFF : 0x1FFFFFFF)));
+    canvas.drawPath(a, _fill(_mix(0xFF8C8A7A, 0.06)));
+    canvas.drawPath(b, _fill(_mix(0xFF838171, 0.08)));
+    canvas.drawPath(rivets, _fill(_dim(const Color(0x8C5A5A4C), boss)));
   }
 
-  /// 가운데 두 칸(5~6열)을 따라 문에서 안쪽 아치까지 깔린 깔개.
-  void _rug() {
-    const rect = Rect.fromLTRB(5 * s + 5, 6, 7 * s - 5, w - 2);
-    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(14));
-    canvas.drawRRect(
-        rr.shift(const Offset(0, 3)), _fill(const Color(0x24283C50)));
-    canvas.drawRRect(
-        rr,
-        Paint()
-          ..shader = Gradient.linear(rect.topLeft, rect.topRight, [
-            _tint(accent, 0.18),
-            _tint(accent, 0.32),
-            _tint(accent, 0.18),
-          ], [
-            0,
-            0.5,
-            1
-          ]));
-    // 안쪽 테두리 띠.
-    canvas.drawRRect(
-        rr.deflate(7),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..color = _tint(accent, 0.7).withValues(alpha: 0.85));
-    // 두 칸마다 마름모 무늬.
-    final motif = Path();
+  /// 입구에서 안쪽 방폭문까지 가운데 두 칸(5~6열)을 따라 깔린 통로.
+  void _walkway() {
+    const rect = Rect.fromLTRB(5 * s + 4, 6, 7 * s - 4, w - 2);
+    canvas.drawRect(
+        rect.shift(const Offset(0, 3)), _fill(const Color(0x33000000)));
+    canvas.drawRect(rect, _fill(_mix(0xFF45493D, 0.05)));
+    // 철망 무늬.
+    final mesh = Path();
+    for (var y = rect.top + 6; y < rect.bottom; y += 8) {
+      mesh.addRect(Rect.fromLTWH(rect.left + 10, y, rect.width - 20, 1.2));
+    }
+    canvas.drawPath(mesh, _fill(_dim(const Color(0x40000000), boss)));
+    // 양옆 노랑·차콜 띠.
+    _hazard(canvas, Rect.fromLTWH(rect.left, rect.top, 6, rect.height), boss,
+        stripe: 7);
+    _hazard(
+        canvas, Rect.fromLTWH(rect.right - 6, rect.top, 6, rect.height), boss,
+        stripe: 7);
+    // 두 칸마다 안쪽을 가리키는 구역색 갈매기 무늬.
+    final chevron = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeJoin = StrokeJoin.miter
+      ..color = _dim(Color.lerp(accent, const Color(0xFFFFFFFF), 0.15)!, boss);
     final cx = rect.center.dx;
     for (var r = 1; r < n; r += 2) {
       final cy = r * s + s / 2;
-      motif.addPath(
+      canvas.drawPath(
           Path()
-            ..moveTo(cx, cy - 11)
-            ..quadraticBezierTo(cx + 2, cy - 2, cx + 11, cy)
-            ..quadraticBezierTo(cx + 2, cy + 2, cx, cy + 11)
-            ..quadraticBezierTo(cx - 2, cy + 2, cx - 11, cy)
-            ..quadraticBezierTo(cx - 2, cy - 2, cx, cy - 11)
-            ..close(),
-          Offset.zero);
+            ..moveTo(cx - 16, cy + 6)
+            ..lineTo(cx, cy - 8)
+            ..lineTo(cx + 16, cy + 6),
+          chevron);
     }
-    canvas.drawPath(motif, _fill(_tint(accent, 0.62).withValues(alpha: 0.9)));
   }
 
-  /// 위쪽 벽: 벽면 그러데이션, 아랫단 징두리, 윗단, 창 둘·깃발 둘·등 둘·가운데 아치.
+  /// 위쪽 벽: 올리브색 칠한 콘크리트, 아랫단 모래주머니, 윗단, 작전 지도 둘·깃발 둘·등 둘·가운데 방폭문.
   void _backWall() {
     const face = Rect.fromLTWH(0, -wallH, w, wallH);
     canvas.drawRect(
         face,
         Paint()
           ..shader = Gradient.linear(face.topCenter, face.bottomCenter, [
-            _mix(0xFFF6F1FA, 0.10),
-            _mix(0xFFE6DEEE, 0.16),
+            _mix(0xFF5E6B34, 0.06),
+            _mix(0xFF4B5320, 0.08),
           ]));
-    // 징두리(아랫단 판자).
-    const wain = Rect.fromLTWH(0, -26, w, 26);
-    canvas.drawRect(wain, _fill(_mix(0xFFD6CBE0, 0.24)));
-    canvas.drawRect(const Rect.fromLTWH(0, -26, w, 3),
-        _fill(_tint(_mix(0xFFD6CBE0, 0.24), 0.45)));
+    // 페인트 이음선.
     final seams = Path();
-    for (var x = s; x < w; x += s) {
-      seams.addRRect(RRect.fromRectAndRadius(
-          Rect.fromLTWH(x - 1, -20, 2, 16), const Radius.circular(1)));
+    for (var x = s * 2; x < w; x += s * 2) {
+      seams.addRect(Rect.fromLTWH(x - 0.6, -wallH, 1.2, wallH - 24));
     }
-    canvas.drawPath(seams, _fill(_mix(0xFFC4B8D0, 0.26)));
-    // 윗단.
-    canvas.drawRRect(
-        RRect.fromRectAndCorners(
-            const Rect.fromLTWH(-sideW, -wallH - capH, w + 2 * sideW, capH + 2),
-            topLeft: const Radius.circular(22),
-            topRight: const Radius.circular(22)),
-        _fill(_mix(0xFFFBF8FD, 0.08)));
+    canvas.drawPath(seams, _fill(_dim(const Color(0x33000000), boss)));
+    // 아랫단 모래주머니 두 줄.
+    final bag = _fill(_dim(const Color(0xFFC3B091), boss));
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = _dim(const Color(0xFF8F7D5C), boss);
+    for (var row = 0; row < 2; row++) {
+      final y = -12.0 - row * 10;
+      final off = row.isOdd ? 12.0 : 0.0;
+      for (var x = -off; x < w; x += 24) {
+        final rr = RRect.fromRectAndRadius(
+            Rect.fromLTWH(x + 1, y, 23, 11), const Radius.circular(5));
+        canvas.drawRRect(rr, bag);
+        canvas.drawRRect(rr, edge);
+      }
+    }
+    // 윗단(콘크리트 보).
     canvas.drawRect(
-        const Rect.fromLTWH(0, -wallH, w, 4), _fill(const Color(0x1A283C50)));
+        const Rect.fromLTWH(-sideW, -wallH - capH, w + 2 * sideW, capH + 2),
+        _fill(_mix(0xFFA29D89, 0.04)));
+    canvas.drawRect(
+        const Rect.fromLTWH(0, -wallH, w, 4), _fill(const Color(0x33000000)));
 
-    _window(1.5 * s);
-    _window(10.5 * s);
-    _banner(3.6 * s);
-    _banner(8.4 * s);
-    _sconce(0.35 * s);
-    _sconce(11.65 * s);
-    _arch(6 * s);
+    _mapBoard(1.5 * s);
+    _mapBoard(10.5 * s);
+    _pennant(3.6 * s);
+    _pennant(8.4 * s);
+    _caged(0.35 * s);
+    _caged(11.65 * s);
+    _blastDoor(6 * s);
   }
 
-  void _window(double cx) {
+  /// 벽에 건 작전 지도(격자와 붉은 진격선).
+  void _mapBoard(double cx) {
     final frame =
-        Rect.fromCenter(center: Offset(cx, -58), width: 58, height: 46);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            frame.shift(const Offset(0, 3)), const Radius.circular(12)),
-        _fill(const Color(0x1F283C50)));
-    canvas.drawRRect(RRect.fromRectAndRadius(frame, const Radius.circular(12)),
-        _fill(_dim(const Color(0xFFFFFBF5), boss)));
-    final glass = frame.deflate(5);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(glass, const Radius.circular(8)),
-        Paint()
-          ..shader = Gradient.linear(glass.topCenter, glass.bottomCenter, [
-            _dim(
-                boss ? const Color(0xFF6B5A9A) : const Color(0xFFCDEBFF), boss),
-            _dim(
-                boss ? const Color(0xFF3D3466) : const Color(0xFF94CDEE), boss),
-          ]));
-    // 창살과 빛.
-    final bars = _fill(_dim(const Color(0xFFFFFBF5), boss));
-    canvas.drawRect(Rect.fromLTWH(cx - 1.5, glass.top, 3, glass.height), bars);
+        Rect.fromCenter(center: Offset(cx, -60), width: 62, height: 44);
     canvas.drawRect(
-        Rect.fromLTWH(glass.left, glass.center.dy - 1.5, glass.width, 3), bars);
+        frame.shift(const Offset(0, 3)), _fill(const Color(0x40000000)));
+    canvas.drawRect(frame, _fill(_dim(const Color(0xFF3B4035), boss)));
+    final board = frame.deflate(4);
+    canvas.drawRect(board, _fill(_dim(const Color(0xFFD9CCA8), boss)));
+    final grid = Paint()
+      ..strokeWidth = 0.8
+      ..color = _dim(const Color(0x664B5320), boss);
+    for (var x = board.left + 9; x < board.right; x += 9) {
+      canvas.drawLine(Offset(x, board.top), Offset(x, board.bottom), grid);
+    }
+    for (var y = board.top + 9; y < board.bottom; y += 9) {
+      canvas.drawLine(Offset(board.left, y), Offset(board.right, y), grid);
+    }
     canvas.drawPath(
         Path()
-          ..moveTo(glass.left + 5, glass.top + 14)
-          ..lineTo(glass.left + 14, glass.top + 4)
-          ..lineTo(glass.left + 19, glass.top + 4)
-          ..lineTo(glass.left + 5, glass.top + 19)
-          ..close(),
-        _fill(const Color(0x66FFFFFF)));
-    // 창턱.
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromCenter(
-                center: Offset(cx, frame.bottom + 2), width: 66, height: 7),
-            const Radius.circular(4)),
-        _fill(_mix(0xFFEDE6F3, 0.12)));
+          ..moveTo(board.left + 6, board.bottom - 6)
+          ..lineTo(board.left + 20, board.center.dy + 2)
+          ..lineTo(board.right - 18, board.center.dy + 4)
+          ..lineTo(board.right - 8, board.top + 7),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = _dim(const Color(0xFFC0462F), boss));
+    canvas.drawCircle(
+        Offset(board.right - 8, board.top + 7), 3, _fill(_dim(accent, boss)));
   }
 
-  void _banner(double cx) {
+  void _pennant(double cx) {
     const top = -84.0;
     const bw = 30.0;
     const bh = 50.0;
-    // 막대.
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset(cx, top), width: bw + 12, height: 5),
-            const Radius.circular(3)),
-        _fill(_dim(const Color(0xFFC29A76), boss)));
+    canvas.drawRect(
+        Rect.fromCenter(center: Offset(cx, top), width: bw + 10, height: 4),
+        _fill(_dim(const Color(0xFF3B4035), boss)));
     final body = Path()
       ..moveTo(cx - bw / 2, top + 2)
       ..lineTo(cx + bw / 2, top + 2)
-      ..lineTo(cx + bw / 2, top + bh - 6)
-      ..quadraticBezierTo(cx + bw / 2, top + bh, cx + bw / 2 - 5, top + bh - 3)
-      ..lineTo(cx, top + bh - 10)
-      ..lineTo(cx - bw / 2 + 5, top + bh - 3)
-      ..quadraticBezierTo(cx - bw / 2, top + bh, cx - bw / 2, top + bh - 6)
+      ..lineTo(cx + bw / 2, top + bh - 8)
+      ..lineTo(cx, top + bh)
+      ..lineTo(cx - bw / 2, top + bh - 8)
       ..close();
     canvas.drawPath(
-        body.shift(const Offset(2, 3)), _fill(const Color(0x24283C50)));
-    canvas.drawPath(
-        body,
-        Paint()
-          ..shader = Gradient.linear(
-              Offset(cx - bw / 2, 0),
-              Offset(cx + bw / 2, 0),
-              [_tint(accent, 0.05), _tint(accent, 0.25)]));
-    canvas.drawRect(
-        Rect.fromLTWH(cx - bw / 2, top + 8, bw, 3), _fill(_tint(accent, 0.65)));
-    canvas.drawCircle(Offset(cx, top + 24), 7, _fill(_tint(accent, 0.8)));
+        body.shift(const Offset(2, 3)), _fill(const Color(0x33000000)));
+    canvas.drawPath(body, _fill(_mix(0xFF3A4119, 0.12)));
+    final stripe = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5
+      ..color = _dim(accent, boss);
+    for (final dy in [14.0, 24.0]) {
+      canvas.drawPath(
+          Path()
+            ..moveTo(cx - 9, top + dy + 7)
+            ..lineTo(cx, top + dy)
+            ..lineTo(cx + 9, top + dy + 7),
+          stripe);
+    }
   }
 
-  void _sconce(double cx) {
+  /// 철망을 씌운 벽등.
+  void _caged(double cx) {
     const cy = -60.0;
-    canvas.drawCircle(Offset(cx, cy), 16, _fill(const Color(0x22FFD98A)));
-    canvas.drawCircle(Offset(cx, cy), 9, _fill(const Color(0x33FFE6A8)));
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset(cx, cy + 9), width: 12, height: 6),
-            const Radius.circular(3)),
-        _fill(_dim(const Color(0xFFC29A76), boss)));
+    canvas.drawCircle(Offset(cx, cy), 16, _fill(const Color(0x26FFC861)));
     canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, cy), width: 8, height: 11),
-        _fill(const Color(0xFFFFD98A)));
+        Rect.fromCenter(center: Offset(cx, cy), width: 10, height: 13),
+        _fill(_dim(const Color(0xFFFFD98A), boss)));
+    final cage = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = _dim(_charcoal, boss);
+    canvas.drawOval(
+        Rect.fromCenter(center: Offset(cx, cy), width: 12, height: 15), cage);
+    canvas.drawLine(Offset(cx, cy - 7.5), Offset(cx, cy + 7.5), cage);
+    canvas.drawLine(Offset(cx - 6, cy), Offset(cx + 6, cy), cage);
+    canvas.drawRect(
+        Rect.fromCenter(center: Offset(cx, cy + 9), width: 10, height: 4),
+        _fill(_dim(const Color(0xFF3B4035), boss)));
   }
 
-  /// 깔개가 닿는 안쪽 아치(보스가 나오는 곳).
-  void _arch(double cx) {
-    const aw = 80.0;
-    const top = -78.0;
-    Path arch(double inset) => Path()
-      ..moveTo(cx - aw / 2 + inset, 0)
-      ..lineTo(cx - aw / 2 + inset, top + aw / 2)
-      ..arcToPoint(Offset(cx + aw / 2 - inset, top + aw / 2),
-          radius: Radius.circular(aw / 2 - inset))
-      ..lineTo(cx + aw / 2 - inset, 0)
-      ..close();
-    canvas.drawPath(arch(0), _fill(_mix(0xFFFBF8FD, 0.1)));
-    final inner = arch(7);
-    canvas.drawPath(
-        inner,
+  /// 통로가 닿는 안쪽 방폭문(보스가 나오는 곳).
+  void _blastDoor(double cx) {
+    const dw = 80.0;
+    const top = -80.0;
+    final frame = Rect.fromLTRB(cx - dw / 2, top, cx + dw / 2, 0);
+    _hazard(canvas, frame, boss, stripe: 9);
+    final inner = frame.deflate(7);
+    final opening = Rect.fromLTRB(inner.left, inner.top, inner.right, 0);
+    canvas.drawRect(
+        opening,
         Paint()
-          ..shader = Gradient.linear(Offset(cx, top), const Offset(0, 0), [
-            _dim(Color.lerp(outsideOf(accent), accent, 0.32)!, boss),
-            _dim(Color.lerp(outsideOf(accent), const Color(0xFFFFFFFF), 0.2)!,
+          ..shader = Gradient.linear(opening.topCenter, opening.bottomCenter, [
+            _dim(Color.lerp(outsideOf(accent), accent, 0.18)!, boss),
+            _dim(Color.lerp(outsideOf(accent), const Color(0xFFFFFFFF), 0.12)!,
                 boss),
           ]));
-    // 아치 꼭대기 장식(강조색 둥근 돌).
-    canvas.drawCircle(Offset(cx, top + 3), 6, _fill(_tint(accent, 0.2)));
+    // 반쯤 열린 문짝 두 개.
+    final leaf = _fill(_dim(const Color(0xFF5A5E50), boss));
+    canvas.drawRect(
+        Rect.fromLTWH(opening.left, opening.top, 12, opening.height), leaf);
+    canvas.drawRect(
+        Rect.fromLTWH(opening.right - 12, opening.top, 12, opening.height),
+        leaf);
+    // 문 위 경광등. 보스 단계에는 어둡게 하지 않고 켠다.
+    canvas.drawRect(
+        Rect.fromCenter(center: Offset(cx, top - 4), width: 14, height: 7),
+        _fill(boss ? const Color(0xFFFF5A3C) : const Color(0xFF7A3A2A)));
   }
 
-  /// 벽이 바닥에 드리우는 부드러운 그림자.
+  /// 벽이 바닥에 드리우는 그림자.
   void _innerShadows() {
     const top = Rect.fromLTWH(0, 0, w, 28);
     canvas.drawRect(
         top,
         Paint()
           ..shader = Gradient.linear(top.topCenter, top.bottomCenter,
-              const [Color(0x33283C50), Color(0x00283C50)]));
+              const [Color(0x40000000), Color(0x00000000)]));
     for (final (x0, x1) in [(0.0, 12.0), (w, w - 12)]) {
       final r = Rect.fromLTRB(min(x0, x1), 0, max(x0, x1), w);
       canvas.drawRect(
           r,
           Paint()
             ..shader = Gradient.linear(Offset(x0, 0), Offset(x1, 0),
-                const [Color(0x22283C50), Color(0x00283C50)]));
+                const [Color(0x2E000000), Color(0x00000000)]));
     }
   }
 
-  /// 아래 문턱 가운데(출입구) 깔개.
-  void _doormat() {
+  /// 아래 문턱 가운데(출입구) 철판.
+  void _entryPlate() {
     const rect = Rect.fromLTRB(5 * s + 2, w - 6, 7 * s - 2, w + rimH + 10);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            rect.shift(const Offset(0, 3)), const Radius.circular(10)),
-        _fill(const Color(0x30000000)));
-    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(10)),
-        _fill(_mix(0xFFE8C9A0, 0.15)));
-    final stripes = Path();
-    for (var i = 1; i < 4; i++) {
-      stripes.addRRect(RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-              rect.left + 8, rect.top + i * 7 - 1, rect.width - 16, 2.5),
-          const Radius.circular(1.5)));
+    canvas.drawRect(
+        rect.shift(const Offset(0, 3)), _fill(const Color(0x40000000)));
+    canvas.drawRect(rect, _fill(_mix(0xFF5A5E50, 0.05)));
+    _hazard(canvas, Rect.fromLTWH(rect.left, rect.top + 4, rect.width, 6), boss,
+        stripe: 7);
+    final grip = Path();
+    for (var i = 0; i < 3; i++) {
+      grip.addRect(Rect.fromLTWH(
+          rect.left + 10, rect.top + 15 + i * 5, rect.width - 20, 2));
     }
-    canvas.drawPath(stripes, _fill(_mix(0xFFCFA97E, 0.15)));
+    canvas.drawPath(grip, _fill(_dim(const Color(0x59000000), boss)));
   }
 
   void _bossGlow() {
     const c = Offset(6 * s, -24);
     final p = Paint();
     for (var i = 0; i < 4; i++) {
-      p.color = const Color(0xFFFF5F6D).withValues(alpha: 0.08);
+      p.color = const Color(0xFFFF4A2E).withValues(alpha: 0.09);
       canvas.drawOval(
           Rect.fromCenter(
               center: c, width: 110.0 + i * 50, height: 70.0 + i * 30),
@@ -649,7 +666,7 @@ class _RoomPainter {
   }
 }
 
-/// 방 안 돌기둥(받침·기둥몸·머리, 강조색 띠). 아래 변 y로 정렬해 뒤에 선 학생을 가린다.
+/// 방 안 콘크리트 기둥(받침·몸통·머리, 노랑·차콜 경고 띠). 아래 변 y로 정렬해 뒤에 선 요원을 가린다.
 class _Pillar extends PositionComponent
     with HasGameReference<FlameGame>, OffscreenCulling {
   _Pillar(int col, int row, this.accent)
@@ -669,28 +686,26 @@ class _Pillar extends PositionComponent
   static const _plinth = Rect.fromLTWH(0, 84, 40, 14);
   static const _shaft = Rect.fromLTWH(6, 14, 28, 74);
   static const _head = Rect.fromLTWH(1, 3, 38, 14);
+  static const _band = Rect.fromLTWH(6, 66, 28, 10);
 
-  static final _shadow = Paint()..color = const Color(0x33283C50);
+  static final _shadow = Paint()..color = const Color(0x40000000);
   final _plinthPaint = Paint();
   final _shaftPaint = Paint();
   final _headPaint = Paint();
-  final _bandPaint = Paint();
-  final _flutePaint = Paint();
+  final _markPaint = Paint();
+  bool _boss = false;
 
   void setBoss(bool boss) {
-    final light =
-        _dim(Color.lerp(const Color(0xFFF7F4FA), accent, 0.08)!, boss);
-    final shade =
-        _dim(Color.lerp(const Color(0xFFD3CBE0), accent, 0.14)!, boss);
+    _boss = boss;
+    final light = _dim(const Color(0xFFB8B29C), boss);
+    final shade = _dim(const Color(0xFF8F8A77), boss);
     _plinthPaint.shader = Gradient.linear(
         _plinth.topCenter, _plinth.bottomCenter, [light, shade]);
     _shaftPaint.shader = Gradient.linear(_shaft.centerLeft, _shaft.centerRight,
         [light, Color.lerp(light, shade, 0.35)!, shade], [0, 0.45, 1]);
     _headPaint.shader =
         Gradient.linear(_head.topCenter, _head.bottomCenter, [light, shade]);
-    _bandPaint.color =
-        _dim(Color.lerp(accent, const Color(0xFFFFFFFF), 0.25)!, boss);
-    _flutePaint.color = shade.withValues(alpha: 0.55);
+    _markPaint.color = _dim(accent, boss);
   }
 
   @override
@@ -698,21 +713,13 @@ class _Pillar extends PositionComponent
     canvas.drawOval(
         Rect.fromCenter(center: const Offset(22, 97), width: 50, height: 16),
         _shadow);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(_shaft, const Radius.circular(7)), _shaftPaint);
-    for (final x in [14.0, 20.0, 26.0]) {
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              Rect.fromLTWH(x - 1, 30, 2, 50), const Radius.circular(1)),
-          _flutePaint);
-    }
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(_shaft.left, 19, _shaft.width, 6),
-            const Radius.circular(3)),
-        _bandPaint);
-    canvas.drawRRect(RRect.fromRectAndRadius(_plinth, const Radius.circular(7)),
+    canvas.drawRect(_shaft, _shaftPaint);
+    _hazard(canvas, _band, _boss, stripe: 6);
+    canvas.drawRect(
+        Rect.fromLTWH(_shaft.left, 22, _shaft.width, 4), _markPaint);
+    canvas.drawRRect(RRect.fromRectAndRadius(_plinth, const Radius.circular(3)),
         _plinthPaint);
     canvas.drawRRect(
-        RRect.fromRectAndRadius(_head, const Radius.circular(7)), _headPaint);
+        RRect.fromRectAndRadius(_head, const Radius.circular(3)), _headPaint);
   }
 }

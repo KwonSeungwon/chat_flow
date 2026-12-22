@@ -13,8 +13,8 @@ import 'world_sprite.dart';
 /// 바라보는 쪽. 왼쪽은 [side]를 좌우 반전해 그린다.
 enum StudentFacing { down, up, side }
 
-/// 대학생 주인공([look]: 남·여). 타일 경로를 따라 걷고(가는 방향의 그림 +
-/// 살짝 흔들림), 정답에 기뻐하고, 졸업하면 학사모를 쓴다.
+/// 요원 주인공([look]: 남·여). 타일 경로를 따라 걷고(가는 방향의 그림 +
+/// 살짝 흔들림), 정답에 기뻐하고, 전 구역을 확보하면(수료) 머리 위에 휘장을 단다.
 class StudentAvatar extends PositionComponent
     with HasGameReference<FlameGame>, OffscreenCulling {
   StudentAvatar({
@@ -72,7 +72,7 @@ class StudentAvatar extends PositionComponent
 
   bool get isMoving => _target != null || _queue.isNotEmpty;
 
-  /// true면 학사모 레이어를 씌운다.
+  /// true면 수료 휘장 레이어를 씌운다.
   bool graduated = false;
 
   @override

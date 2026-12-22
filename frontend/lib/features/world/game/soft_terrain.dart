@@ -6,7 +6,7 @@ import 'package:flame/components.dart';
 import 'top_down_grid.dart';
 import 'village_map.dart';
 
-/// 마을 바닥(잔디·흙길·광장·연못·꽃)을 한 번 [Picture]로 구워 매 프레임 재생만 한다.
+/// 기지 바닥(마른 풀밭·흙길·연병장·흙탕 웅덩이·자갈)을 한 번 [Picture]로 구워 매 프레임 재생만 한다.
 /// 그림은 시안 v3(32px 칸)를 [TopDownGrid.tile] 크기로 늘려 그린다.
 class VillageTerrain extends Component {
   VillageTerrain(this.grid) : super(priority: -0x7ffffff);
@@ -14,7 +14,7 @@ class VillageTerrain extends Component {
   final TopDownGrid grid;
   Picture? _picture;
 
-  /// 광장(벽돌) 칸 범위. 분수가 가운데 있다.
+  /// 연병장(콘크리트) 칸 범위. 게양대가 가운데 있다.
   static bool isPlaza(int c, int r) => c >= 8 && c <= 13 && r >= 9 && r <= 13;
 
   @override
@@ -67,12 +67,12 @@ class _SoftTerrainPainter {
 
   void paint() {
     _grass();
-    _blob(_road, rim: const Color(0xFFD9C08F), fill: const Color(0xFFF3E0B1));
+    _blob(_road, rim: const Color(0xFFA89670), fill: const Color(0xFFD2C29A));
     _pathSpeckles();
     _plaza();
-    _blob(_water, rim: const Color(0xFF7CC9A0), fill: const Color(0xFF8ADBEE));
+    _blob(_water, rim: const Color(0xFF66734F), fill: const Color(0xFF7E978A));
     _waterRipples();
-    _flowers();
+    _pebbles();
   }
 
   void _grass() {
@@ -82,10 +82,10 @@ class _SoftTerrainPainter {
       area,
       Paint()
         ..shader = Gradient.linear(Offset(0, area.top), Offset(0, area.bottom),
-            const [Color(0xFFA9E28F), Color(0xFF93D77D)]),
+            const [Color(0xFFA3AD72), Color(0xFF959F63)]),
     );
-    final light = Paint()..color = const Color(0x2EFFFFFF);
-    final dark = Paint()..color = const Color(0x1F469646);
+    final light = Paint()..color = const Color(0x24FFF6D8);
+    final dark = Paint()..color = const Color(0x2E3A4119);
     const count = (n + 4) * (n + 4) * 5 ~/ 2;
     for (var i = 0; i < count; i++) {
       final x = area.left + _hash(i) * area.width;
@@ -156,7 +156,7 @@ class _SoftTerrainPainter {
   }
 
   void _pathSpeckles() {
-    final dot = Paint()..color = const Color(0x40BEA06E);
+    final dot = Paint()..color = const Color(0x598A7650);
     var i = 0;
     for (var r = 0; r < n; r++) {
       for (var c = 0; c < n; c++) {
@@ -171,39 +171,54 @@ class _SoftTerrainPainter {
     }
   }
 
+  /// 콘크리트 판을 칸마다 깔고 흰 경계선과 노란 모서리 표시를 칠한다(작전 지도 격자).
   void _plaza() {
     const c0 = 8, r0 = 9, cols = 6, rows = 5;
     final inset = 4 * u;
     final base = Rect.fromLTWH(c0 * s + inset, r0 * s + inset,
         cols * s - 2 * inset, rows * s - 2 * inset);
-    canvas.drawRRect(RRect.fromRectAndRadius(base, Radius.circular(8 * u)),
-        Paint()..color = const Color(0xFFDCCDAE));
-    final a = Paint()..color = const Color(0xFFEFE7D6);
-    final b = Paint()..color = const Color(0xFFE8DFCC);
-    final hi = Paint()..color = const Color(0x59FFFFFF);
-    // 반 칸 벽돌을 한 줄씩 엇갈려 깐다.
-    final brick = s / 2;
-    final gap = 1.5 * u;
-    for (var y = 0; y * brick < base.height - 1; y++) {
-      final offset = y.isOdd ? brick / 2 : 0.0;
-      for (var x = -1; x * brick < base.width; x++) {
-        final left = base.left + x * brick + offset;
+    canvas.drawRRect(RRect.fromRectAndRadius(base, Radius.circular(4 * u)),
+        Paint()..color = const Color(0xFF8F8A77));
+    final a = Paint()..color = const Color(0xFFB8B29C);
+    final b = Paint()..color = const Color(0xFFB1AB94);
+    final gap = 1.2 * u;
+    final slab = s / 2;
+    for (var y = 0; y * slab < base.height - 1; y++) {
+      for (var x = 0; x * slab < base.width - 1; x++) {
         final rect = Rect.fromLTRB(
-          math.max(left + gap / 2, base.left + gap),
-          base.top + y * brick + gap / 2,
-          math.min(left + brick - gap / 2, base.right - gap),
-          math.min(base.top + (y + 1) * brick - gap / 2, base.bottom - gap),
+          base.left + x * slab + gap / 2,
+          base.top + y * slab + gap / 2,
+          math.min(base.left + (x + 1) * slab - gap / 2, base.right - gap),
+          math.min(base.top + (y + 1) * slab - gap / 2, base.bottom - gap),
         );
         if (rect.width < 2 || rect.height < 2) continue;
-        final rr = RRect.fromRectAndRadius(rect, Radius.circular(3 * u));
-        canvas.drawRRect(rr, (x + y).isEven ? a : b);
-        canvas.drawRRect(
-            RRect.fromRectAndRadius(
-                Rect.fromLTWH(rect.left + 2 * u, rect.top + 1.2 * u,
-                    rect.width * 0.45, 1.6 * u),
-                Radius.circular(u)),
-            hi);
+        canvas.drawRect(rect, (x * 3 + y * 5) % 7 == 0 ? b : a);
       }
+    }
+    // 흰 경계선과 네 모서리 노란 꺾쇠.
+    final line = base.deflate(6 * u);
+    canvas.drawRect(
+        line,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6 * u
+          ..color = const Color(0xB3FFFFFF));
+    final amber = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4 * u
+      ..strokeCap = StrokeCap.square
+      ..color = const Color(0xFFE3A72F);
+    final k = 10 * u;
+    for (final (sx, sy) in const [(0, 0), (1, 0), (0, 1), (1, 1)]) {
+      final x = sx == 0 ? line.left : line.right;
+      final y = sy == 0 ? line.top : line.bottom;
+      final dx = sx == 0 ? k : -k, dy = sy == 0 ? k : -k;
+      canvas.drawPath(
+          Path()
+            ..moveTo(x + dx, y)
+            ..lineTo(x, y)
+            ..lineTo(x, y + dy),
+          amber);
     }
   }
 
@@ -232,31 +247,40 @@ class _SoftTerrainPainter {
     }
   }
 
-  void _flowers() {
-    const colors = [
-      Color(0xFFFF9FB2),
-      Color(0xFFFFFFFF),
-      Color(0xFFFFC98A),
-      Color(0xFFC9B6FF),
-    ];
-    final petal = Paint();
-    final heart = Paint()..color = const Color(0xFFFFE58A);
+  /// 풀밭에 흩어진 자갈과 마른 풀포기.
+  void _pebbles() {
+    final stone = Paint()..color = const Color(0xFF8C8676);
+    final stoneHi = Paint()..color = const Color(0x66FFFFFF);
+    final tuft = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3 * u
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFF6B7A3A);
     for (var r = 0; r < n; r++) {
       for (var c = 0; c < n; c++) {
         final i = r * n + c;
-        if (VillageMap.tileAt(c, r) != 'G' || _hash(i) <= 0.74) continue;
-        petal.color = colors[(_hash(i * 3) * 4).floor()];
-        for (var k = 0; k < 3; k++) {
+        if (VillageMap.tileAt(c, r) != 'G' || _hash(i) <= 0.7) continue;
+        for (var k = 0; k < 2; k++) {
           final x = c * s + (6 + _hash(i + k) * 20) * u;
           final y = r * s + (6 + _hash(i * 5 + k) * 20) * u;
-          for (var a = 0; a < 5; a++) {
-            final t = a / 5 * math.pi * 2;
-            canvas.drawCircle(
-                Offset(x + math.cos(t) * 2.2 * u, y + math.sin(t) * 2.2 * u),
-                1.8 * u,
-                petal);
+          if (_hash(i * 3 + k) > 0.5) {
+            final w = (3 + _hash(i * 11 + k) * 3) * u;
+            canvas.drawOval(
+                Rect.fromCenter(
+                    center: Offset(x, y), width: w * 1.5, height: w),
+                stone);
+            canvas.drawOval(
+                Rect.fromCenter(
+                    center: Offset(x - w * 0.2, y - w * 0.2),
+                    width: w * 0.6,
+                    height: w * 0.3),
+                stoneHi);
+          } else {
+            for (final dx in const [-3.0, 0.0, 3.0]) {
+              canvas.drawLine(Offset(x + dx * u * 0.6, y),
+                  Offset(x + dx * u, y - 5 * u), tuft);
+            }
           }
-          canvas.drawCircle(Offset(x, y), 1.3 * u, heart);
         }
       }
     }
