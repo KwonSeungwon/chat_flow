@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart' show CameraException;
 import 'package:file_picker/file_picker.dart';
@@ -17,6 +18,7 @@ import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/photobooth_page.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 import 'package:gossiplog/features/photobooth/strip_share.dart';
+import 'package:gossiplog/features/photobooth/user_images.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 final _png = base64Decode(
@@ -80,6 +82,9 @@ class _ComposeCall {
 
 class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
   int pickCount = 4;
+  bool cancel = false;
+  int pickCalls = 0;
+  bool? lastAllowMultiple;
   bool? lastWithData;
   bool? lastWithReadStream;
   int clearCount = 0;
@@ -104,8 +109,11 @@ class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
     bool lockParentWindow = false,
     bool readSequential = false,
   }) async {
+    pickCalls++;
+    lastAllowMultiple = allowMultiple;
     lastWithData = withData;
     lastWithReadStream = withReadStream;
+    if (cancel) return null;
     final files = [
       for (var i = 0; i < pickCount; i++)
         PlatformFile(
@@ -182,7 +190,8 @@ void main() {
       {Size size = const Size(390, 844),
       ThemeData? theme,
       StripSaver? saver,
-      FaceFinder? faces}) async {
+      FaceFinder? faces,
+      UserImageDecoder? decoder}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -210,6 +219,7 @@ void main() {
         photoboothSeedProvider.overrideWithValue(() => 4242),
         if (saver != null) stripSaverProvider.overrideWithValue(saver),
         faceFinderProvider.overrideWithValue(faces),
+        if (decoder != null) userImageDecoderProvider.overrideWithValue(decoder),
       ],
       child: MaterialApp(
         theme: theme ?? AppTheme.light,
@@ -1457,6 +1467,213 @@ void main() {
     });
   }
 
+  group('내 이미지 스티커', () {
+    final myImageButton = find.byKey(const Key('photobooth-sticker-my-image'));
+    Finder thumb(int i) => find.byKey(Key('photobooth-my-image-$i'));
+    final deleteButton = find.byKey(const Key('photobooth-sticker-delete'));
+    const debounce = Duration(milliseconds: 700);
+
+    late List<ui.Image> made;
+    late List<int> maxSides;
+    late bool decodeFails;
+
+    setUp(() {
+      made = [];
+      maxSides = [];
+      decodeFails = false;
+    });
+
+    /// 도형을 그린 테스트 이미지를 디코드 결과로 돌려준다(실제 디코드는 user_images_test).
+    /// 이미지는 위젯 테스트 시계 밖에서 미리 만들어 둔다.
+    Future<UserImageDecoder> fakeDecoder(WidgetTester tester) async {
+      final pool = (await tester.runAsync(() async => [
+            for (var i = 0; i < 10; i++)
+              await createTestImage(width: 60, height: 40, cache: false)
+          ]))!;
+      addTearDown(() {
+        for (final i in pool) {
+          if (!made.contains(i)) i.dispose();
+        }
+      });
+      return (bytes, maxSide) async {
+        maxSides.add(maxSide);
+        if (decodeFails) throw Exception('codec');
+        final img = pool[made.length];
+        made.add(img);
+        return img;
+      };
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    Future<void> pickMine(WidgetTester tester) async {
+      await tester.ensureVisible(myImageButton);
+      await tester.tap(myImageButton);
+      await settle(tester);
+    }
+
+    testWidgets('기기에서 고른 이미지 한 장을 스티커로 붙이고, 배경지를 바꿔도 같은 자리·같은 이미지', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      expect(picker.lastAllowMultiple, isFalse);
+      expect(picker.lastWithData, isFalse, reason: '스트림으로 상한까지만 읽는다');
+      expect(picker.lastWithReadStream, isTrue);
+      expect(picker.clearCount, 1, reason: '임시 사본을 지운다');
+      expect(maxSides, [userImageMaxSide]);
+      await tester.pump(debounce);
+      await tester.pump();
+      final s = composed.last.style.stickers.single;
+      expect(s.kind, StickerKind.myImage);
+      expect(s.image, same(made.single));
+      expect(s.cell, 0);
+      expect(thumb(0), findsOneWidget, reason: '세션 썸네일로 남는다');
+
+      await tapFrame(tester, XmasFrame.snowman);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.frame, XmasFrame.snowman);
+      expect(composed.last.style.stickers.single, s, reason: '같은 자리·같은 이미지');
+
+      // 썸네일을 누르면 다시 고르지 않고 같은 이미지를 한 번 더 붙인다.
+      await tester.ensureVisible(thumb(0));
+      await tester.tap(thumb(0));
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(picker.pickCalls, 1);
+      final both = composed.last.style.stickers;
+      expect(both, hasLength(2));
+      expect(both.every((x) => identical(x.image, made.single)), isTrue);
+    });
+
+    testWidgets('고르기를 취소하면 조용히 아무것도 하지 않는다', (tester) async {
+      picker.cancel = true;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      expect(picker.pickCalls, 1);
+      expect(maxSides, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(thumb(0), findsNothing);
+      await tester.pump(debounce);
+      expect(composed, hasLength(1));
+    });
+
+    testWidgets('HEIC·이미지가 아닌 파일·거대 화소·디코드 실패는 안내하고 붙이지 않는다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+
+      Future<void> expectNotice(String text) async {
+        await pickMine(tester);
+        expect(find.text(text), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        ScaffoldMessenger.of(tester.element(resultStrip)).clearSnackBars();
+        await tester.pump();
+      }
+
+      picker.content =
+          (i) => [0, 0, 0, 0x18, ...ascii.encode('ftypheic'), 0, 0, 0, 0];
+      await expectNotice('JPG·PNG·WebP·GIF 사진만 쓸 수 있어요.');
+      picker.content = (i) => utf8.encode('<html></html>');
+      await expectNotice('JPG·PNG·WebP·GIF 사진만 쓸 수 있어요.');
+      final bomb = Uint8List.fromList(_png);
+      bomb.buffer.asByteData()
+        ..setUint32(16, 20000)
+        ..setUint32(20, 20000);
+      picker.content = (i) => bomb;
+      await expectNotice('해상도가 너무 큰 사진이에요. 5천만 화소 이하로 골라 주세요.');
+      expect(maxSides, isEmpty, reason: '검증에서 걸리면 디코드하지 않는다');
+
+      picker.content = (i) => [..._png, i];
+      decodeFails = true;
+      await expectNotice('이미지를 읽지 못했어요. 다른 이미지를 골라 주세요.');
+      expect(picker.clearCount, 4, reason: '실패해도 임시 사본을 지운다');
+      await tester.pump(debounce);
+      expect(composed, hasLength(1), reason: '스티커를 붙이지 않았다');
+      expect(thumb(0), findsNothing);
+    });
+
+    testWidgets('얼굴에 맞추기를 켜면 내 이미지도 얼굴 옆에 놓는다', (tester) async {
+      picker.pickCount = 1;
+      const face = Rect.fromLTWH(60, 75, 100, 100);
+      final finder = _FakeFaces(
+          (i) => DetectedFaces(const Size(400, 300), i == 1 ? [face] : const []));
+      await pump(tester, faces: finder, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      await tester.pump(debounce);
+      await tester.pump();
+      final s = composed.last.style.stickers.single;
+      expect(s.cell, 1);
+      expect(s.image, same(made.single));
+      expect(s.center, isNot(const Offset(0.5, 0.5)));
+    });
+
+    testWidgets('화면을 떠나면 고른 이미지를 모두 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      await pickMine(tester);
+      expect(made, hasLength(2));
+      expect(made.any((i) => i.debugDisposed), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      expect(made.every((i) => i.debugDisposed), isTrue);
+    });
+
+    testWidgets('세션 썸네일은 최근 8장까지, 넘치면 붙이지 않은 오래된 것부터 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester,
+          size: const Size(1366, 1024), decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      for (var i = 0; i < 9; i++) {
+        await pickMine(tester);
+        // 붙은 스티커를 바로 지워 '쓰지 않는 이미지'로 만든다.
+        await tester.tap(deleteButton);
+        await tester.pump(debounce);
+        await tester.pump();
+      }
+      expect(made, hasLength(9));
+      expect(thumb(7), findsOneWidget);
+      expect(thumb(8), findsNothing);
+      expect(made.first.debugDisposed, isTrue, reason: '가장 오래된 것');
+      expect(made.skip(1).any((i) => i.debugDisposed), isFalse);
+    });
+
+    testWidgets('붙어 있는 이미지는 상한을 넘어도 놓아주지 않는다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester,
+          size: const Size(1366, 1024), decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      for (var i = 0; i < 9; i++) {
+        await pickMine(tester);
+      }
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers, hasLength(9));
+      expect(made.any((i) => i.debugDisposed), isFalse);
+    });
+
+    testWidgets('다시 찍으면 스티커는 비우고 세션 썸네일은 남긴다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      await tester.tap(find.text('다시 찍기'));
+      await tester.pump();
+      await shootAll(tester);
+      expect(composed.last.style.stickers, isEmpty);
+      expect(thumb(0), findsOneWidget);
+      expect(made.single.debugDisposed, isFalse);
+    });
+  });
+
   group('화면 크기별 배치', () {
     const tablets = [
       Size(1024, 1366), // iPad 세로
@@ -1520,6 +1737,12 @@ void main() {
       expect(frameSwatch.bottom,
           lessThanOrEqualTo(tester.getRect(find.byKey(const Key('photobooth-filter-mono'))).top));
       expect(frameSwatch.top, greaterThanOrEqualTo(0));
+      final mine = find.byKey(const Key('photobooth-sticker-my-image'));
+      await tester.ensureVisible(mine);
+      await tester.pump();
+      expect(tester.getRect(mine).right, lessThanOrEqualTo(size.width),
+          reason: '$size: 내 이미지 스티커 버튼');
+      expect(tester.takeException(), isNull);
       if (wide) {
         expect(save.left, greaterThanOrEqualTo(strip.right));
         expect(strip.height, greaterThan(size.height * 0.55));

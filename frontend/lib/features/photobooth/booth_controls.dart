@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import 'photo_filter.dart';
@@ -273,6 +275,9 @@ class StickerPalette extends StatelessWidget {
     required this.accent,
     required this.border,
     required this.onPick,
+    this.userImages = const [],
+    this.onAddUserImage,
+    this.onPickUserImage,
   });
 
   final bool enabled;
@@ -280,45 +285,118 @@ class StickerPalette extends StatelessWidget {
   final Color border;
   final ValueChanged<StickerKind> onPick;
 
+  /// 이번 세션에 고른 내 이미지(최근 것이 앞). 눌러서 다시 붙인다.
+  final List<ui.Image> userImages;
+
+  /// 기기에서 이미지를 새로 고른다. null이면 내 이미지 버튼을 숨긴다.
+  final VoidCallback? onAddUserImage;
+  final ValueChanged<ui.Image>? onPickUserImage;
+
+  Widget _tile({
+    required Key key,
+    required String label,
+    required String tooltip,
+    required VoidCallback onTap,
+    required Widget child,
+    Color? outline,
+  }) {
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+                color: outline ?? border, width: outline == null ? 1 : 1.5),
+          ),
+          child: InkWell(
+            key: key,
+            onTap: enabled ? onTap : null,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Opacity(opacity: enabled ? 1 : 0.4, child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final add = onAddUserImage;
+    final pickImage = onPickUserImage;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final k in StickerKind.values)
-          Semantics(
-            button: true,
-            enabled: enabled,
+        for (final k in StickerKind.presets)
+          _tile(
+            key: Key('photobooth-sticker-${k.name}'),
             label: '${k.label} 스티커 붙이기',
-            excludeSemantics: true,
-            child: Tooltip(
-              message: k.label,
-              child: Material(
-                color: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: border),
-                ),
-                child: InkWell(
-                  key: Key('photobooth-sticker-${k.name}'),
-                  onTap: enabled ? () => onPick(k) : null,
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Opacity(
-                      opacity: enabled ? 1 : 0.4,
-                      child: CustomPaint(painter: _StickerIconPainter(k)),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            tooltip: k.label,
+            onTap: () => onPick(k),
+            child: CustomPaint(painter: _StickerIconPainter(k)),
           ),
+        if (add != null)
+          _tile(
+            key: const Key('photobooth-sticker-my-image'),
+            label: '내 이미지 골라서 붙이기',
+            tooltip: '내 이미지 (이 기기 안에서만 써요)',
+            onTap: add,
+            outline: accent,
+            child: Icon(Icons.add_photo_alternate_rounded,
+                color: accent, size: 24),
+          ),
+        if (pickImage != null)
+          for (var i = 0; i < userImages.length; i++)
+            _tile(
+              key: Key('photobooth-my-image-$i'),
+              label: '고른 내 이미지 ${i + 1} 붙이기',
+              tooltip: '내 이미지',
+              onTap: () => pickImage(userImages[i]),
+              child: CustomPaint(painter: _UserImageIconPainter(userImages[i])),
+            ),
       ],
     );
   }
+}
+
+/// 내 이미지 썸네일. 투명한 곳이 보이게 옅은 체크무늬 위에 비율을 지켜 그린다.
+class _UserImageIconPainter extends CustomPainter {
+  _UserImageIconPainter(this.image);
+
+  final ui.Image image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const cell = 6.0;
+    final light = Paint()..color = const Color(0xFFF1F2F5);
+    final dark = Paint()..color = const Color(0xFFDADDE3);
+    for (var y = 0; y * cell < size.height; y++) {
+      for (var x = 0; x * cell < size.width; x++) {
+        canvas.drawRect(Rect.fromLTWH(x * cell, y * cell, cell, cell),
+            (x + y).isEven ? light : dark);
+      }
+    }
+    final src =
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
+    final fit = applyBoxFit(BoxFit.contain, src.size, size * 0.84);
+    final dst = Alignment.center.inscribe(fit.destination, Offset.zero & size);
+    canvas.drawImageRect(
+        image, src, dst, Paint()..filterQuality = FilterQuality.medium);
+  }
+
+  @override
+  bool shouldRepaint(_UserImageIconPainter old) =>
+      !identical(old.image, image);
 }
 
 class _StickerIconPainter extends CustomPainter {

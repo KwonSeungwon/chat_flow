@@ -17,6 +17,7 @@ import 'sticker_canvas.dart';
 import 'stickers.dart';
 import 'strip_composer.dart';
 import 'strip_share.dart';
+import 'user_images.dart';
 
 enum _Stage { capture, result }
 
@@ -110,6 +111,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   // 지금 결과 원본에서 찾은 얼굴(칸 정규 좌표). 같은 원본이면 다시 찾지 않는다.
   List<List<Rect>>? _faces;
   List<Uint8List>? _facesFor;
+  // 이번 세션에 고른 내 이미지 스티커(최근 8장). 화면을 떠나면 모두 놓아준다.
+  final _stickerImages = UserImageShelf();
+  bool _pickingImage = false;
 
   // 하단 문구. 결과 화면에서만 고친다.
   final _captionCtl = TextEditingController();
@@ -164,6 +168,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _captionDebounce?.cancel();
     _stickerDebounce?.cancel();
     _captionCtl.dispose();
+    _stickerImages.disposeAll();
     _StripPreviewPainter.clearCache();
     super.dispose();
   }
@@ -371,6 +376,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _recomposing = false;
         _stickersPending = false;
         _stripCaptionText = captionText;
+        _trimUserImages();
       });
       return;
     }
@@ -398,6 +404,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _stripStyle = style;
         _stripCaptionText = captionText;
         _recomposing = false;
+        _trimUserImages();
       });
     } catch (_) {
       if (_disposed || gen != _composeGen) return;
@@ -443,6 +450,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     StickerKind.snowman: 0.2,
     StickerKind.heart: 0.16,
     StickerKind.gift: 0.2,
+    StickerKind.myImage: 0.3,
   };
 
   /// 스티커를 바꾼 뒤 손을 떼면 잠깐 기다렸다가 저장본에 넣는다.
@@ -483,7 +491,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   /// 스티커 하나를 고르면 얼굴을 찾아 각 얼굴에 맞춰 놓는다. 얼굴 인식을 못 쓰거나
   /// 얼굴이 없으면 고른 칸 가운데에 놓는다. 인식은 처음 쓸 때만 모델을 불러온다.
-  Future<void> _addSticker(StickerKind kind) async {
+  Future<void> _addSticker(StickerKind kind, {ui.Image? image}) async {
     if (_findingFaces) return;
     final finder = ref.read(faceFinderProvider);
     if (_autoFace && finder != null) {
@@ -497,7 +505,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       final found = [
         for (var cell = 0; cell < (faces?.length ?? 0); cell++)
           for (final f in faces![cell])
-            placeOnFace(kind, cell, f, id: _nextStickerId++),
+            placeOnFace(kind, cell, f, id: _nextStickerId++, image: image),
       ];
       if (found.isNotEmpty) {
         _setStickers([..._stickers, ...found], select: found.last.id);
@@ -514,8 +522,66 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       cell: _zoomCell ?? _stickerCell,
       center: const Offset(0.5, 0.5),
       width: _stickerStartWidth[kind]!,
+      image: image,
     );
     _setStickers([..._stickers, s], select: s.id);
+  }
+
+  /// 지금 화면이나 화면의 저장본에 붙어 있는 내 이미지(놓아주면 안 되는 것).
+  Set<ui.Image> get _stickerImagesInUse => {
+        for (final s in [..._stickers, ..._stripStyle.stickers])
+          if (s.image case final img?) img,
+      };
+
+  /// 저장본까지 반영된 뒤 상한을 넘은, 쓰지 않는 내 이미지를 놓아준다.
+  void _trimUserImages() => _stickerImages.trim(_stickerImagesInUse);
+
+  /// 기기에서 고른 이미지를 스티커로 붙이고 세션 썸네일에 남긴다.
+  Future<void> _addUserImageSticker() async {
+    if (_findingFaces) return;
+    final img = await _pickUserImage(userImageMaxSide);
+    if (img == null) return;
+    setState(() => _stickerImages.add(img, inUse: _stickerImagesInUse));
+    await _addSticker(StickerKind.myImage, image: img);
+  }
+
+  /// 이미지 한 장을 고르게 해 [maxSide]로 줄여 디코드한다. 취소하면 조용히 null,
+  /// 검증·디코드에 실패하면 안내하고 null. 이미지는 서버로 보내지 않는다.
+  Future<ui.Image?> _pickUserImage(int maxSide) async {
+    if (_pickingImage) return null;
+    final messenger = ScaffoldMessenger.of(context);
+    final decode = ref.read(userImageDecoderProvider);
+    setState(() => _pickingImage = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: false,
+        withReadStream: true,
+      );
+      if (result == null) return null;
+      final ui.Image img;
+      try {
+        if (result.files.isEmpty) return null;
+        img = await decode(await readPickedPhoto(result.files.first), maxSide);
+      } finally {
+        _clearPickedCopies();
+      }
+      if (_disposed) {
+        img.dispose();
+        return null;
+      }
+      return img;
+    } on PhotoRejected catch (e) {
+      if (!_disposed) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!_disposed) {
+        messenger.showSnackBar(const SnackBar(
+            content: Text('이미지를 읽지 못했어요. 다른 이미지를 골라 주세요.')));
+      }
+    } finally {
+      if (!_disposed) setState(() => _pickingImage = false);
+    }
+    return null;
   }
 
   /// 원본마다 얼굴을 찾아 칸 정규 좌표로 바꾼다. 하나도 못 찾으면(모두 실패) null.
@@ -1388,10 +1454,13 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         StickerPalette(
-          enabled: !_findingFaces,
+          enabled: !_findingFaces && !_pickingImage,
           accent: scheme.primary,
           border: scheme.outlineVariant,
           onPick: _addSticker,
+          userImages: _stickerImages.images,
+          onAddUserImage: _addUserImageSticker,
+          onPickUserImage: (img) => _addSticker(StickerKind.myImage, image: img),
         ),
         if (canAuto)
           Padding(

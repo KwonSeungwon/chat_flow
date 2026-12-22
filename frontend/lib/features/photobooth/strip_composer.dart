@@ -129,6 +129,24 @@ class StripStyle {
   StripStyle withoutStickers() => StripStyle(
       frame: frame, caption: caption, filter: filter, snowSeed: snowSeed);
 
+  /// 내 이미지를 clone한 같은 꾸미기. 합성이 끝나기 전에 화면이 원본을 놓아줘도
+  /// 합성은 이 핸들로 끝까지 그린다. 다 쓰면 [disposeImages]로 놓아준다.
+  StripStyle withClonedImages() => StripStyle(
+      frame: frame,
+      caption: caption,
+      filter: filter,
+      snowSeed: snowSeed,
+      stickers: [
+        for (final s in stickers)
+          if (s.image case final img?) s.withImage(img.clone()) else s
+      ]);
+
+  void disposeImages() {
+    for (final s in stickers) {
+      s.image?.dispose();
+    }
+  }
+
   @override
   bool operator ==(Object other) =>
       other is StripStyle &&

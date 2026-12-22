@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
 import 'package:gossiplog/features/photobooth/photo_input.dart';
+import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 
 Future<Uint8List> _encodedPng(int w, int h) async {
@@ -55,6 +56,37 @@ void main() {
     final codec = await ui.instantiateImageCodec(png);
     final img = (await codec.getNextFrame()).image;
     expect([img.width, img.height], [1200, 3600]);
+    img.dispose();
+  });
+
+  test('합성을 시작한 뒤 원본 내 이미지를 놓아줘도 그 이미지로 합성한다(clone)', () async {
+    final ok = await _encodedPng(40, 30);
+    final r = ui.PictureRecorder();
+    Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 10, 10),
+        Paint()..color = const Color(0xFF00FF00));
+    final p = r.endRecording();
+    final mine = await p.toImage(10, 10);
+    p.dispose();
+    final style = StripStyle(stickers: [
+      PlacedSticker(
+          id: 1,
+          kind: StickerKind.myImage,
+          image: mine,
+          cell: 0,
+          center: const Offset(0.5, 0.5),
+          width: 0.5)
+    ]);
+    final future =
+        composeStripFromBytes([ok, ok, ok, ok], style, date, mirror: false);
+    mine.dispose(); // 화면을 떠나 원본을 놓아준 경우
+    final png = await future;
+    final codec = await ui.instantiateImageCodec(png);
+    final img = (await codec.getNextFrame()).image;
+    final data = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    final c = StripLayout.cells[0].center;
+    final i = (c.dy.round() * 1200 + c.dx.round()) * 4;
+    expect([data.getUint8(i), data.getUint8(i + 1), data.getUint8(i + 2)],
+        [0, 255, 0]);
     img.dispose();
   });
 }

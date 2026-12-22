@@ -101,17 +101,15 @@ PhotoSize checkPhoto(Uint8List bytes) {
   return size;
 }
 
-/// 긴 변이 [decodeMaxSide]를 넘으면 그 변만 지정해 비율대로 줄여 디코드한다.
+/// 긴 변이 [maxSide]를 넘으면 그 변만 지정해 비율대로 줄여 디코드한다.
 /// 헤더 크기는 EXIF 회전 전 값이라 회전된 사진은 긴 변이 이보다 커질 수 있다
 /// (메모리 상한은 [checkPhoto]의 화소 상한이 지킨다).
-({int? width, int? height}) decodeTarget(PhotoSize s) {
+({int? width, int? height}) decodeTarget(PhotoSize s,
+    {int maxSide = decodeMaxSide}) {
   if (s.width >= s.height) {
-    return (
-      width: s.width > decodeMaxSide ? decodeMaxSide : null,
-      height: null
-    );
+    return (width: s.width > maxSide ? maxSide : null, height: null);
   }
-  return (width: null, height: s.height > decodeMaxSide ? decodeMaxSide : null);
+  return (width: null, height: s.height > maxSide ? maxSide : null);
 }
 
 /// 고른 파일을 [maxBytes]까지만 읽고 [checkPhoto]로 확인한 바이트를 돌려준다.

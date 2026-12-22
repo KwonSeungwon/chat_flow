@@ -47,9 +47,20 @@ void main() {
   final date = DateTime(2026, 12, 25);
   const gray = Color(0xFF8A9099);
 
-  test('크리스마스 스티커 여덟 가지(배경지 테마에 맞춘 눈사람·하트·선물상자 포함)', () {
-    expect(StickerKind.values.map((k) => k.label),
-        ['루돌프 코', '산타 모자', '사슴뿔', '리본', '별', '눈사람', '하트', '선물상자']);
+  test('크리스마스 스티커 여덟 가지(배경지 테마에 맞춘 눈사람·하트·선물상자 포함) + 내 이미지', () {
+    expect(StickerKind.values.map((k) => k.label), [
+      '루돌프 코',
+      '산타 모자',
+      '사슴뿔',
+      '리본',
+      '별',
+      '눈사람',
+      '하트',
+      '선물상자',
+      '내 이미지'
+    ]);
+    expect(StickerKind.presets, hasLength(8));
+    expect(StickerKind.presets, isNot(contains(StickerKind.myImage)));
   });
 
   test('새 스티커도 그린 자리에 색이 들어간다', () async {
@@ -169,6 +180,102 @@ void main() {
       final below = StripLayout.cells[0].bottom + 14;
       expect(_isNoseRed(px.at(Offset(StripLayout.cells[0].center.dx, below))),
           isFalse);
+    });
+  });
+
+  group('내 이미지 스티커', () {
+    late List<ui.Image> shots;
+    late ui.Image mine;
+    setUpAll(() async {
+      final s = await _solid(gray);
+      shots = [s, s, s, s];
+      // 왼쪽 절반 불투명 자홍, 오른쪽 절반 투명(투명 PNG 캐릭터 같은 경우).
+      final r = ui.PictureRecorder();
+      Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 50, 100),
+          Paint()..color = const Color(0xFFFF00FF));
+      final p = r.endRecording();
+      mine = await p.toImage(100, 100);
+      p.dispose();
+    });
+
+    bool isMagenta(List<int> p) => p[0] > 200 && p[1] < 60 && p[2] > 200;
+
+    PlacedSticker placed({int cell = 1}) => PlacedSticker(
+        id: 5,
+        kind: StickerKind.myImage,
+        image: mine,
+        cell: cell,
+        center: const Offset(0.5, 0.5),
+        width: 0.4);
+
+    test('크기 비율은 이미지 비율을 따른다', () async {
+      final r = ui.PictureRecorder();
+      Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 10, 20), Paint());
+      final p = r.endRecording();
+      final tall = await p.toImage(10, 20);
+      p.dispose();
+      final s = PlacedSticker(
+          id: 1,
+          kind: StickerKind.myImage,
+          image: tall,
+          cell: 0,
+          center: const Offset(0.5, 0.5),
+          width: 0.2);
+      final size = s.sizeIn(StripLayout.cells[0]);
+      expect(size.height, closeTo(size.width * 2, 0.001));
+      tall.dispose();
+    });
+
+    test('이미지가 칸 좌표 자리에 들어가고 투명한 곳은 사진이 비친다', () async {
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.snowNight, date,
+          stickers: [placed()]));
+      // 스티커 폭은 칸 폭의 0.4 → 칸 x 0.3..0.7. 왼쪽 절반(0.3..0.5)만 불투명.
+      expect(isMagenta(px.at(_inCell(1, 0.4, 0.5))), isTrue);
+      final clear = px.at(_inCell(1, 0.6, 0.5));
+      expect(isMagenta(clear), isFalse, reason: '투명한 오른쪽은 회색 사진: $clear');
+      expect((clear[0] - 0x8A).abs() < 12, isTrue, reason: '$clear');
+      expect(isMagenta(px.at(_inCell(0, 0.4, 0.5))), isFalse);
+    });
+
+    test('배경지·필터를 바꿔 다시 합성해도 같은 자리에 있다', () async {
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.crayon, date,
+          filter: PhotoFilter.mono, snowSeed: 3, stickers: [placed()]));
+      expect(isMagenta(px.at(_inCell(1, 0.4, 0.5))), isTrue,
+          reason: '스티커는 필터를 먹지 않는다');
+    });
+
+    test('얼굴에 맞추면 얼굴 옆 넓은 쪽에 얼굴만 한 크기로 놓는다', () {
+      const left = Rect.fromLTWH(0.15, 0.3, 0.25, 0.4);
+      final a = placeOnFace(StickerKind.myImage, 2, left, id: 1, image: mine);
+      expect(a.image, same(mine));
+      expect(a.center.dx, greaterThan(left.right));
+      expect(a.width, inInclusiveRange(left.width * 0.6, left.width * 1.2));
+      const right = Rect.fromLTWH(0.6, 0.3, 0.25, 0.4);
+      final b = placeOnFace(StickerKind.myImage, 2, right, id: 2, image: mine);
+      expect(b.center.dx, lessThan(right.left));
+    });
+
+    test('같은 이미지를 쓴 스티커끼리만 같다고 본다', () async {
+      final r = ui.PictureRecorder();
+      Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 10, 10), Paint());
+      final p = r.endRecording();
+      final other = await p.toImage(100, 100);
+      p.dispose();
+      final a = placed();
+      expect(a, placed());
+      expect(
+          a,
+          isNot(PlacedSticker(
+              id: 5,
+              kind: StickerKind.myImage,
+              image: other,
+              cell: 1,
+              center: const Offset(0.5, 0.5),
+              width: 0.4)));
+      expect(a.moveBy(const Offset(0.1, 0)).image, same(mine));
+      other.dispose();
     });
   });
 

@@ -109,3 +109,21 @@
 
 ### Task 13: 마무리
 - [x] 설계 문서·진행 메모, 전체 테스트·analyze·web/apk 빌드, 캡처(`scratchpad/v3/`), reviewer 검토 반영.
+
+## v4 (2026-12-22 추가 요청): 내 이미지 스티커·배경지
+
+브랜치 `feature/photobooth-frame-after`에서 이어서. 기능마다 실패 테스트 먼저, 기능마다 커밋. 앱에는 남의 캐릭터를 넣지 않고 사용자가 기기에서 고른 이미지를 그 화면에서만 쓴다(업로드 없음).
+
+### Task 14: 내 이미지 스티커
+- [x] `user_images.dart`: `decodeUserImage`(기존 `checkPhoto` 검증 + 긴 변 1024 디코드, GIF 첫 프레임), `UserImageShelf`(최근 8장, 넘치면 쓰지 않는 오래된 것부터 dispose).
+- [x] `StickerKind.myImage` + `PlacedSticker.image`. 합성은 이미지를 칸 좌표 상자에 그린다(알파 유지). 실제 합성기는 시작할 때 이미지를 clone해 도중에 원본이 dispose돼도 안전하게.
+- [x] 스티커 목록에 "내 이미지"(고르기)와 세션 썸네일. 얼굴 자동 배치는 얼굴 옆(넓은 쪽).
+- → 확인: 추가·재합성 후 위치·PNG 픽셀, 투명 알파, 거대 화소·HEIC·비이미지 안내, 취소 무시, 썸네일 상한, 화면 이탈 시 dispose.
+
+### Task 15: 내 이미지 배경지
+- [ ] `StripStyle.backdrop`: 스트립 전체 cover, 흰 칸 테두리, 하단 반투명 남색 판 위 흰 문구. 장식 없음.
+- [ ] 배경지 목록 끝 "내 이미지". 이미 고른 이미지가 있으면 누를 때 다시 쓰고, 고른 상태에서 누르면 바꾼다. 다시 찍어도 유지.
+- → 확인: 1200x3600, cover 비율, 밝은·어두운 이미지에서 문구 4.5:1·날짜 3:1, 재합성 유지, dispose.
+
+### Task 16: 마무리
+- [ ] 설계 문서 결정·범위, 진행 메모, 전체 테스트·analyze·web/apk 빌드, 캡처(`scratchpad/v4/`), reviewer 검토 반영.

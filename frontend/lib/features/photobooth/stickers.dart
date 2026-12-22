@@ -27,7 +27,10 @@ enum StickerKind {
   star('별', 1.0),
   snowman('눈사람', 1.4),
   heart('하트', 0.9),
-  gift('선물상자', 1.0);
+  gift('선물상자', 1.0),
+
+  /// 사용자가 기기에서 고른 이미지([PlacedSticker.image]). 비율은 이미지를 따른다.
+  myImage('내 이미지', 1.0);
 
   const StickerKind(this.label, this.aspect);
 
@@ -35,6 +38,10 @@ enum StickerKind {
 
   /// 높이 / 너비.
   final double aspect;
+
+  /// 앱에 들어 있는 벡터 스티커(목록에 늘 보이는 것).
+  static final List<StickerKind> presets =
+      List.unmodifiable(values.where((k) => k != myImage));
 }
 
 /// 칸 위에 놓인 스티커. 위치·크기는 칸 기준이라 프레임·필터를 바꿔 다시 합성해도 그대로다.
@@ -47,7 +54,8 @@ class PlacedSticker {
     required this.center,
     this.width = 0.3,
     this.rotation = 0,
-  });
+    this.image,
+  }) : assert((kind == StickerKind.myImage) == (image != null));
 
   static const double minWidth = 0.06;
   static const double maxWidth = 1.2;
@@ -67,7 +75,17 @@ class PlacedSticker {
   /// 라디안.
   final double rotation;
 
-  PlacedSticker _with({Offset? center, double? width, double? rotation}) =>
+  /// 내 이미지 스티커의 그림. 화면이 들고 있는 이미지라 놓아주는 것도 화면이 한다.
+  final ui.Image? image;
+
+  /// 높이 / 너비.
+  double get aspect {
+    final img = image;
+    return img == null ? kind.aspect : img.height / img.width;
+  }
+
+  PlacedSticker _with(
+          {Offset? center, double? width, double? rotation, ui.Image? image}) =>
       PlacedSticker(
         id: id,
         kind: kind,
@@ -75,7 +93,11 @@ class PlacedSticker {
         center: center ?? this.center,
         width: width ?? this.width,
         rotation: rotation ?? this.rotation,
+        image: image ?? this.image,
       );
+
+  /// 같은 자리에 다른 이미지 핸들(clone)을 쓴 스티커.
+  PlacedSticker withImage(ui.Image image) => _with(image: image);
 
   /// 칸 정규 좌표만큼 옮긴다. 가운데는 칸 밖으로 나가지 않는다.
   PlacedSticker moveBy(Offset delta) => _with(
@@ -97,7 +119,7 @@ class PlacedSticker {
 
   Size sizeIn(Rect cellRect) {
     final w = width * cellRect.width;
-    return Size(w, w * kind.aspect);
+    return Size(w, w * aspect);
   }
 
   @override
@@ -108,10 +130,12 @@ class PlacedSticker {
       other.cell == cell &&
       other.center == center &&
       other.width == width &&
-      other.rotation == rotation;
+      other.rotation == rotation &&
+      identical(other.image, image);
 
   @override
-  int get hashCode => Object.hash(id, kind, cell, center, width, rotation);
+  int get hashCode =>
+      Object.hash(id, kind, cell, center, width, rotation, image);
 }
 
 /// [cellRect] 칸에 스티커를 그린다. 칸으로 자르는 건 호출하는 쪽이 한다.
@@ -121,11 +145,18 @@ void paintPlacedSticker(Canvas canvas, PlacedSticker s, Rect cellRect) {
   canvas.save();
   canvas.translate(c.dx, c.dy);
   canvas.rotate(s.rotation);
-  paintSticker(
-      canvas,
-      s.kind,
-      Rect.fromCenter(
-          center: Offset.zero, width: size.width, height: size.height));
+  final box =
+      Rect.fromCenter(center: Offset.zero, width: size.width, height: size.height);
+  final img = s.image;
+  if (img != null) {
+    canvas.drawImageRect(
+        img,
+        Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+        box,
+        Paint()..filterQuality = FilterQuality.medium);
+  } else {
+    paintSticker(canvas, s.kind, box);
+  }
   canvas.restore();
 }
 
@@ -151,6 +182,8 @@ void paintSticker(Canvas canvas, StickerKind kind, Rect box) {
       _heartSticker(canvas);
     case StickerKind.gift:
       _giftSticker(canvas);
+    case StickerKind.myImage:
+      break; // 이미지는 [paintPlacedSticker]가 그린다.
   }
   canvas.restore();
 }
@@ -494,7 +527,7 @@ void _giftSticker(Canvas canvas) {
 
 /// 칸 정규 좌표의 얼굴([face])에 맞춰 스티커를 놓는다. 칸이 4:3이라 계산은 칸 폭 단위로 한다.
 PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
-    {required int id}) {
+    {required int id, ui.Image? image}) {
   const yScale = 1 / StripLayout.cellAspect; // 칸 높이 / 칸 폭
   final fx = face.left, fw = face.width;
   final fy = face.top * yScale, fh = face.height * yScale;
@@ -540,6 +573,12 @@ PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
       cx = fx - w * 0.45;
       cy = fy + fh * 1.05;
       rotation = -0.15;
+    case StickerKind.myImage:
+      // 얼굴 옆 칸 여백이 넓은 쪽에 얼굴만 한 크기로 같이 서 있게.
+      w = fw * 0.9;
+      final room = fx > 1 - (fx + fw) ? -1 : 1;
+      cx = room > 0 ? fx + fw + w * 0.55 : fx - w * 0.55;
+      cy = fy + fh * 0.55;
   }
   return PlacedSticker(
     id: id,
@@ -548,5 +587,6 @@ PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
     center: Offset(cx.clamp(0.0, 1.0), (cy / yScale).clamp(0.0, 1.0)),
     width: w.clamp(PlacedSticker.minWidth, PlacedSticker.maxWidth),
     rotation: rotation,
+    image: image,
   );
 }
