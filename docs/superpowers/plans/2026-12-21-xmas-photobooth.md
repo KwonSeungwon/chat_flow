@@ -88,6 +88,9 @@
 - 실기기 확인 필요: 폰 결과 화면에서 배경지 썸네일 가로 넘기기(스트립 옆 좁은 칸), 썸네일 7장 래스터 비용(Impeller·CanvasKit은 Picture를 매 합성마다 재생한다. 느리면 썸네일 크기 `ui.Image`로 캐시).
 - 썸네일 글꼴은 테마 `titleLarge.fontFamily`(이전 프레임 고르기와 같음)이고 저장본은 `GoogleFonts.notoSansKr(w700)`라 패밀리 이름이 다를 수 있다. 44px 썸네일이라 눈에 띄지 않아 두었다.
 
+- v4(2026-12-22, 같은 브랜치): 내 이미지 스티커 e818d66, 내 이미지 배경지 ca9a1e2, 얼굴 바깥쪽 배치 8d39d48. 캡처 `scratchpad/v4/`(Chrome 가짜 웹캠은 도형으로 그린 장면 `drawn.y4m`, 고른 이미지도 도형·그라데이션). 테스트용 실존 인물 사진(`face.y4m`)은 이번부터 쓰지 않는다.
+- 실기기 확인 필요: Android에서 file_picker 단일 선택 스트림 읽기와 큰 PNG 디코드 속도, iPhone Safari에서 HEIC 대신 JPEG로 넘겨 주는지(사진 앱 선택 시).
+
 ## v3 (2026-12-22 추가 요청): 찍은 뒤 배경지 고르기 · 배경지 7종
 
 브랜치 `feature/photobooth-frame-after`. 기능마다 실패 테스트 먼저, 기능마다 커밋.
