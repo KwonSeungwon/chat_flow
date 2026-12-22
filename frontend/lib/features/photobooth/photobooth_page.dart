@@ -114,6 +114,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   // 이번 세션에 고른 내 이미지 스티커(최근 8장). 화면을 떠나면 모두 놓아준다.
   final _stickerImages = UserImageShelf();
   bool _pickingImage = false;
+  // 내 이미지 배경지. 다른 배경지로 바꿔도 고른 이미지는 남겨 두었다가 다시 누르면 쓴다.
+  ui.Image? _backdrop;
+  bool _useBackdrop = false;
+  final _backdropImages = UserImageShelf(capacity: 1);
 
   // 하단 문구. 결과 화면에서만 고친다.
   final _captionCtl = TextEditingController();
@@ -126,6 +130,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         filter: _filter,
         snowSeed: _snowOnStrip ? _snowSeed : null,
         stickers: _stickers,
+        backdrop: _useBackdrop ? _backdrop : null,
       );
 
   @override
@@ -169,6 +174,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _stickerDebounce?.cancel();
     _captionCtl.dispose();
     _stickerImages.disposeAll();
+    _backdropImages.disposeAll();
     _StripPreviewPainter.clearCache();
     super.dispose();
   }
@@ -409,7 +415,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     } catch (_) {
       if (_disposed || gen != _composeGen) return;
       final shown = _stripStyle;
-      final message = style.frame != shown.frame
+      final message = style.frame != shown.frame ||
+              !identical(style.backdrop, shown.backdrop)
           ? '배경지를 바꾸지 못했어요. 다시 골라 주세요.'
           : style.filter != shown.filter
               ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
@@ -425,6 +432,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       setState(() {
         _recomposing = false;
         _frame = shown.frame;
+        _useBackdrop = shown.backdrop != null;
+        if (shown.backdrop case final b?) _backdrop = b;
         _filter = shown.filter;
         _snowOnStrip = shown.snowSeed != null;
         _stickers = shown.stickers;
@@ -434,6 +443,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         }
         // 화면의 스트립과 입력칸이 어긋난 채 저장되지 않게 되돌린다.
         _captionCtl.text = _stripCaptionText;
+        _trimUserImages();
       });
       messenger.showSnackBar(SnackBar(content: Text(message)));
     }
@@ -533,8 +543,17 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           if (s.image case final img?) img,
       };
 
+  /// 고른 내 이미지 배경지와 화면의 저장본에 들어간 배경지.
+  Set<ui.Image> get _backdropsInUse => {
+        if (_backdrop case final b?) b,
+        if (_stripStyle.backdrop case final b?) b,
+      };
+
   /// 저장본까지 반영된 뒤 상한을 넘은, 쓰지 않는 내 이미지를 놓아준다.
-  void _trimUserImages() => _stickerImages.trim(_stickerImagesInUse);
+  void _trimUserImages() {
+    _stickerImages.trim(_stickerImagesInUse);
+    _backdropImages.trim(_backdropsInUse);
+  }
 
   /// 기기에서 고른 이미지를 스티커로 붙이고 세션 썸네일에 남긴다.
   Future<void> _addUserImageSticker() async {
@@ -632,8 +651,29 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   }
 
   void _changeResultFrame(XmasFrame f) {
-    if (f == _frame) return;
-    setState(() => _frame = f);
+    if (f == _frame && !_useBackdrop) return;
+    setState(() {
+      _frame = f;
+      _useBackdrop = false;
+    });
+    _recompose();
+  }
+
+  /// 배경지 끝의 "내 이미지". 고른 이미지가 있고 지금 다른 배경지면 그 이미지로 돌아가고,
+  /// 처음이거나 이미 내 이미지 배경지면 새 이미지를 고른다.
+  Future<void> _onMyBackdropTap() async {
+    if (_backdrop != null && !_useBackdrop) {
+      setState(() => _useBackdrop = true);
+      _recompose();
+      return;
+    }
+    final img = await _pickUserImage(decodeMaxSide);
+    if (img == null) return;
+    setState(() {
+      _backdropImages.add(img, inUse: _backdropsInUse);
+      _backdrop = img;
+      _useBackdrop = true;
+    });
     _recompose();
   }
 
@@ -1397,7 +1437,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                       fontWeight: FontWeight.w800)),
               const SizedBox(width: 8),
               Flexible(
-                child: Text(_frame.label,
+                child: Text(_useBackdrop ? '내 이미지' : _frame.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1413,7 +1453,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           // 반쯤 걸리도록 크기를 맞춘다.
           const gap = 6.0;
           const slot = ring * 2 + gap;
-          final n = XmasFrame.values.length;
+          final n = XmasFrame.values.length + 1; // + 내 이미지
           var w = thumbWidth;
           final fits = ((c.maxWidth + gap) / (w + slot)).floor();
           if (fits < n) {
@@ -1430,13 +1470,22 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                     if (f != XmasFrame.values.first) const SizedBox(width: gap),
                     _FrameThumb(
                       frame: f,
-                      selected: f == _frame,
+                      selected: f == _frame && !_useBackdrop,
                       width: w,
                       date: date,
                       fontFamily: fontFamily,
                       onTap: () => _changeResultFrame(f),
                     ),
                   ],
+                  const SizedBox(width: gap),
+                  _MyBackdropThumb(
+                    image: _backdrop,
+                    selected: _useBackdrop,
+                    width: w,
+                    date: date,
+                    fontFamily: fontFamily,
+                    onTap: _pickingImage ? null : _onMyBackdropTap,
+                  ),
                 ],
               ),
             ),
@@ -1684,6 +1733,144 @@ class _FrameThumb extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 배경지 목록 끝의 "내 이미지". 고르기 전에는 고르기 버튼, 고른 뒤에는 그 이미지를 깐
+/// 작은 스트립을 보여 준다. 고른 상태에서 누르면 다른 이미지로 바꾼다.
+class _MyBackdropThumb extends StatelessWidget {
+  const _MyBackdropThumb({
+    required this.image,
+    required this.selected,
+    required this.width,
+    required this.date,
+    required this.fontFamily,
+    required this.onTap,
+  });
+
+  final ui.Image? image;
+  final bool selected;
+  final double width;
+  final DateTime date;
+  final String? fontFamily;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final img = image;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: onTap != null,
+      label: img == null
+          ? '내 이미지 배경지 고르기'
+          : selected
+              ? '내 이미지 배경지, 누르면 다른 이미지로 바꿔요'
+              : '내 이미지 배경지',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected ? scheme.primary : Colors.transparent,
+              width: 2.5,
+            ),
+          ),
+          child: SizedBox(
+            key: const Key('photobooth-frame-my-image'),
+            width: width,
+            height: width * 3,
+            child: img == null
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: scheme.primary.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(
+                          color: scheme.primary.withValues(alpha: 0.55),
+                          width: 1.2),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.add_photo_alternate_rounded,
+                                color: scheme.primary, size: 22),
+                            const SizedBox(height: 4),
+                            Text('내\n이미지',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: scheme.primary,
+                                    fontSize: 11,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _MyBackdropPainter(img, date, fontFamily),
+                        ),
+                      ),
+                      if (selected)
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: Container(
+                            margin: const EdgeInsets.all(2),
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                                color: scheme.primary, shape: BoxShape.circle),
+                            child: Icon(Icons.edit_rounded,
+                                size: 11, color: scheme.onPrimary),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MyBackdropPainter extends CustomPainter {
+  _MyBackdropPainter(this.image, this.date, this.fontFamily);
+
+  final ui.Image image;
+  final DateTime date;
+  final String? fontFamily;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
+    canvas.scale(size.width / StripLayout.width);
+    paintStrip(canvas,
+        frame: XmasFrame.values.first,
+        date: date,
+        fontFamily: fontFamily,
+        backdrop: image);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_MyBackdropPainter old) =>
+      !identical(old.image, image) ||
+      old.date != date ||
+      old.fontFamily != fontFamily;
 }
 
 /// 배경지 썸네일. 같은 배경지는 한 번 그린 Picture를 다시 쓴다(크레용 결처럼

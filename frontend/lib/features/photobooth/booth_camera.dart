@@ -200,7 +200,8 @@ Future<Uint8List> composeStripFromBytes(
         caption: style.caption,
         filter: style.filter,
         snowSeed: style.snowSeed,
-        stickers: style.stickers);
+        stickers: style.stickers,
+        backdrop: style.backdrop);
   } finally {
     for (final i in images) {
       i.dispose();

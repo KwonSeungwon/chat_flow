@@ -113,8 +113,10 @@ class StripStyle {
     this.filter = PhotoFilter.original,
     this.snowSeed,
     this.stickers = const [],
+    this.backdrop,
   });
 
+  /// 배경지. [backdrop]이 있으면 그 이미지가 배경지를 대신한다.
   final XmasFrame frame;
   final String caption;
   final PhotoFilter filter;
@@ -125,9 +127,16 @@ class StripStyle {
   /// 칸 위 스티커(칸 좌표).
   final List<PlacedSticker> stickers;
 
+  /// 내 이미지 배경지. 사용자가 기기에서 고른 이미지를 스트립 전체에 cover로 깐다.
+  final ui.Image? backdrop;
+
   /// 화면 바탕용: 스티커만 뺀 같은 꾸미기.
   StripStyle withoutStickers() => StripStyle(
-      frame: frame, caption: caption, filter: filter, snowSeed: snowSeed);
+      frame: frame,
+      caption: caption,
+      filter: filter,
+      snowSeed: snowSeed,
+      backdrop: backdrop);
 
   /// 내 이미지를 clone한 같은 꾸미기. 합성이 끝나기 전에 화면이 원본을 놓아줘도
   /// 합성은 이 핸들로 끝까지 그린다. 다 쓰면 [disposeImages]로 놓아준다.
@@ -139,12 +148,14 @@ class StripStyle {
       stickers: [
         for (final s in stickers)
           if (s.image case final img?) s.withImage(img.clone()) else s
-      ]);
+      ],
+      backdrop: backdrop?.clone());
 
   void disposeImages() {
     for (final s in stickers) {
       s.image?.dispose();
     }
+    backdrop?.dispose();
   }
 
   @override
@@ -154,11 +165,12 @@ class StripStyle {
       other.caption == caption &&
       other.filter == filter &&
       other.snowSeed == snowSeed &&
-      listEquals(other.stickers, stickers);
+      listEquals(other.stickers, stickers) &&
+      identical(other.backdrop, backdrop);
 
   @override
-  int get hashCode =>
-      Object.hash(frame, caption, filter, snowSeed, Object.hashAll(stickers));
+  int get hashCode => Object.hash(
+      frame, caption, filter, snowSeed, Object.hashAll(stickers), backdrop);
 }
 
 /// 1200x3600 스트립 안의 칸 배치. 칸은 4:3 가로(둘이 나란히 서는 구도).
@@ -189,6 +201,14 @@ class StripLayout {
 }
 
 const defaultCaption = 'Merry Christmas';
+
+// 내 이미지 배경지. 이미지가 밝든 어둡든 문구가 읽히게 하단에 반투명 남색 판(눈 오는 밤
+// 톤)을 깔고 흰 글자를 올린다. 판은 흰 이미지 위에서도 글자 대비 4.5:1을 넘긴다.
+const myBackdropPanel = Color(0xBF17243F);
+const myBackdropInk = Color(0xFFFFFFFF);
+const myBackdropSubInk = Color(0xFFD3DCEF);
+const myBackdropCellLine = Color(0xFFFFFFFF);
+const _myBackdropPlaceholder = Color(0x59FFFFFF);
 
 /// 하단 문구 글자 수 상한(grapheme 기준, 이모지 묶음은 한 글자).
 const captionMaxChars = 20;
@@ -254,6 +274,7 @@ Future<Uint8List> composeStrip(
   PhotoFilter filter = PhotoFilter.original,
   int? snowSeed,
   List<PlacedSticker> stickers = const [],
+  ui.Image? backdrop,
 }) async {
   if (shots.length != 4) {
     throw ArgumentError.value(shots.length, 'shots', '사진은 네 장이어야 합니다');
@@ -270,7 +291,8 @@ Future<Uint8List> composeStrip(
       caption: caption,
       filter: filter,
       snowSeed: snowSeed,
-      stickers: stickers);
+      stickers: stickers,
+      backdrop: backdrop);
   final picture = recorder.endRecording();
   final image = await picture.toImage(
       StripLayout.width.toInt(), StripLayout.height.toInt());
@@ -284,6 +306,7 @@ Future<Uint8List> composeStrip(
 }
 
 /// 1200x3600 좌표계로 스트립을 그린다. [shots]가 없으면 빈 칸(배경지 썸네일).
+/// [backdrop]이 있으면 [frame]의 배경·장식 대신 그 이미지를 깔고 흰 테두리·문구 판을 쓴다.
 void paintStrip(
   Canvas canvas, {
   required XmasFrame frame,
@@ -295,15 +318,32 @@ void paintStrip(
   PhotoFilter filter = PhotoFilter.original,
   int? snowSeed,
   List<PlacedSticker> stickers = const [],
+  ui.Image? backdrop,
 }) {
   const full = Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height);
-  canvas.drawRect(
-    full,
-    Paint()
-      ..shader = ui.Gradient.linear(full.topCenter, full.bottomCenter,
-          [frame.background, frame.backgroundLow]),
-  );
-  paintBackdrop(canvas, frame);
+  if (backdrop != null) {
+    final size = Size(backdrop.width.toDouble(), backdrop.height.toDouble());
+    canvas.drawImageRect(backdrop, coverSrcRect(size, full.size), full,
+        Paint()..filterQuality = FilterQuality.medium);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTRB(110, StripLayout.captionTop + 18,
+                StripLayout.width - 110, StripLayout.height - 22),
+            const Radius.circular(40)),
+        Paint()..color = myBackdropPanel);
+  } else {
+    canvas.drawRect(
+      full,
+      Paint()
+        ..shader = ui.Gradient.linear(full.topCenter, full.bottomCenter,
+            [frame.background, frame.backgroundLow]),
+    );
+    paintBackdrop(canvas, frame);
+  }
+  final placeholder =
+      backdrop != null ? _myBackdropPlaceholder : frame.placeholder;
+  final cellLine = backdrop != null ? myBackdropCellLine : frame.cellLine;
+  final cellLineWidth = backdrop != null ? 8.0 : frame.cellLineWidth;
 
   for (var i = 0; i < 4; i++) {
     final cell = StripLayout.cells[i];
@@ -313,7 +353,7 @@ void paintStrip(
     canvas.clipRRect(rrect);
     final shot = shots?[i];
     if (shot == null) {
-      canvas.drawRect(cell, Paint()..color = frame.placeholder);
+      canvas.drawRect(cell, Paint()..color = placeholder);
     } else {
       final src = coverSrcRect(
           Size(shot.width.toDouble(), shot.height.toDouble()), cell.size);
@@ -338,18 +378,18 @@ void paintStrip(
       paintCellSnow(canvas, cell, snowSeed, i);
       canvas.restore();
     }
-    if (frame.cellLineWidth > 0) {
+    if (cellLineWidth > 0) {
       canvas.drawRRect(
         rrect,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = frame.cellLineWidth
-          ..color = frame.cellLine,
+          ..strokeWidth = cellLineWidth
+          ..color = cellLine,
       );
     }
   }
 
-  paintForeground(canvas, frame);
+  if (backdrop == null) paintForeground(canvas, frame);
   // 스티커는 칸 테두리·장식보다 위에 칸으로 잘라 그린다. 화면은 바탕 PNG 위에
   // 스티커를 덮어 그리므로 저장본도 같은 순서여야 한다.
   if (shots != null && stickers.isNotEmpty) {
@@ -364,19 +404,23 @@ void paintStrip(
       canvas.restore();
     }
   }
-  _paintCaption(canvas, frame, date, fontFamily, normalizeCaption(caption));
+  _paintCaption(canvas, backdrop == null ? frame : null, date, fontFamily,
+      normalizeCaption(caption));
 }
 
-void _paintCaption(Canvas canvas, XmasFrame frame, DateTime date,
+/// [frame]이 null이면 내 이미지 배경지(판 위 흰 글자, 장식 없음).
+void _paintCaption(Canvas canvas, XmasFrame? frame, DateTime date,
     String? fontFamily, String caption) {
   final top = StripLayout.captionTop;
+  final ink = frame?.ink ?? myBackdropInk;
+  final subInk = frame?.subInk ?? myBackdropSubInk;
   final size = captionFontSize(caption, fontFamily: fontFamily);
-  final title = _line(caption, frame.ink, size, FontWeight.w700, fontFamily,
+  final title = _line(caption, ink, size, FontWeight.w700, fontFamily,
       letterSpacing: _captionLetterSpacing);
   final dateLine = _line(
-      stripDateLabel(date), frame.subInk, 42, FontWeight.w500, fontFamily,
+      stripDateLabel(date), subInk, 42, FontWeight.w500, fontFamily,
       letterSpacing: 4);
-  final brand = _line('gossiplog', frame.subInk.withValues(alpha: 0.8), 30,
+  final brand = _line('gossiplog', subInk.withValues(alpha: 0.8), 30,
       FontWeight.w500, fontFamily,
       letterSpacing: 1);
 
@@ -391,6 +435,7 @@ void _paintCaption(Canvas canvas, XmasFrame frame, DateTime date,
   canvas.drawParagraph(brand,
       Offset(cx - brand.maxIntrinsicWidth / 2, dateY + dateLine.height + 4));
 
+  if (frame == null) return;
   paintCaptionAccents(
       canvas,
       frame,

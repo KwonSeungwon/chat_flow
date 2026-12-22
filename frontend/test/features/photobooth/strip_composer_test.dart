@@ -245,6 +245,101 @@ void main() {
     }
   });
 
+  group('내 이미지 배경지', () {
+    double contrast(Color a, Color b) {
+      double lum(Color c) {
+        double ch(double v) => v <= 0.03928
+            ? v / 12.92
+            : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      }
+
+      final la = lum(a), lb = lum(b);
+      return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+    }
+
+    test('1200x3600에 cover로 깐다(찌그러뜨리지 않고 가운데를 잘라 채운다)', () async {
+      // 600x600 정사각형: 초록 | 빨강(200..300) | 파랑(300..400) | 초록.
+      // 1:3 스트립에 cover면 가운데 200..400만 보여 왼쪽은 빨강, 오른쪽은 파랑이고 초록은 없다.
+      final r = ui.PictureRecorder();
+      final c = Canvas(r);
+      c.drawRect(const Rect.fromLTWH(0, 0, 600, 600), Paint()..color = _green);
+      c.drawRect(const Rect.fromLTWH(200, 0, 100, 600), Paint()..color = _red);
+      c.drawRect(const Rect.fromLTWH(300, 0, 100, 600), Paint()..color = _blue);
+      final p = r.endRecording();
+      final bg = await p.toImage(600, 600);
+      p.dispose();
+      final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+      final d = await _decode(await composeStrip(shots, XmasFrame.heart, date,
+          backdrop: bg));
+      expect([d.width, d.height], [1200, 3600]);
+      for (final y in [50.0, 1800.0, 3000.0]) {
+        expect(_close(d.at(30, y), _red), isTrue, reason: '왼쪽 여백 y=$y ${d.at(30, y)}');
+        expect(_close(d.at(1170, y), _blue), isTrue,
+            reason: '오른쪽 여백 y=$y ${d.at(1170, y)}');
+      }
+      bg.dispose();
+    });
+
+    for (final (name, fill) in [
+      ('밝은 이미지', const Color(0xFFFFFFFF)),
+      ('어두운 이미지', const Color(0xFF000000)),
+      ('노란 이미지', const Color(0xFFFFE45C)),
+    ]) {
+      test('$name: 문구 판 위 문구 4.5:1·날짜 3:1, 칸 테두리는 흰색', () async {
+        final bg = await _shot(900, 1600, fill);
+        final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+        final d = await _decode(await composeStrip(
+            shots, XmasFrame.snowWhite, date,
+            backdrop: bg, caption: '우리 둘의 첫 크리스마스 이브 기념사진'));
+        final top = StripLayout.captionTop;
+        // 판 안에서 글자가 없는 위·아래 줄을 모아 가운뎃값을 쓴다.
+        final samples = <Color>[
+          for (var x = 300.0; x <= 900; x += 25) ...[
+            d.at(x, top + 26),
+            d.at(x, 3566),
+          ],
+        ]..sort((a, b) => contrast(a, const Color(0xFF000000))
+            .compareTo(contrast(b, const Color(0xFF000000))));
+        final panel = samples[samples.length ~/ 2];
+        expect(contrast(myBackdropInk, panel), greaterThanOrEqualTo(4.5),
+            reason: '$name 문구 $panel');
+        expect(contrast(myBackdropSubInk, panel), greaterThanOrEqualTo(3),
+            reason: '$name 날짜 $panel');
+        // 칸 왼쪽 테두리(칸 가운데 높이) — 사진(빨강)과 배경 사이 흰 선.
+        final cell = StripLayout.cells[1];
+        final line = d.at(cell.left, cell.center.dy);
+        expect(line.r > 0.9 && line.g > 0.9 && line.b > 0.9, isTrue,
+            reason: '$name 칸 테두리 $line');
+        bg.dispose();
+      });
+    }
+
+    test('사진·필터·눈·스티커 위치는 배경지와 상관없이 그대로', () async {
+      final bg = await _shot(300, 900, const Color(0xFF223344));
+      final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+      final d = await _decode(
+          await composeStrip(shots, XmasFrame.snowNight, date, backdrop: bg));
+      final c = StripLayout.cells[2].center;
+      expect(_close(d.at(c.dx, c.dy), _red), isTrue);
+      bg.dispose();
+    });
+
+    test('StripStyle: 배경지 이미지는 같은 핸들일 때만 같고, 스티커를 빼도 남는다', () async {
+      final a = await _shot(10, 30, _red), b = await _shot(10, 30, _red);
+      expect(StripStyle(backdrop: a), StripStyle(backdrop: a));
+      expect(StripStyle(backdrop: a), isNot(StripStyle(backdrop: b)));
+      expect(StripStyle(backdrop: a), isNot(const StripStyle()));
+      expect(StripStyle(backdrop: a).withoutStickers().backdrop, same(a));
+      final cloned = StripStyle(backdrop: a).withClonedImages();
+      expect(cloned.backdrop!.isCloneOf(a), isTrue);
+      cloned.disposeImages();
+      expect(a.debugDisposed, isFalse);
+      a.dispose();
+      b.dispose();
+    });
+  });
+
   test('날짜 문구는 YYYY.MM.DD', () {
     expect(stripDateLabel(DateTime(2026, 12, 5)), '2026.12.05');
   });

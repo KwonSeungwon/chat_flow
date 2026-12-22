@@ -13,6 +13,7 @@ import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
 import 'package:gossiplog/features/photobooth/face_finder.dart';
 import 'package:gossiplog/features/photobooth/photo_filter.dart';
+import 'package:gossiplog/features/photobooth/photo_input.dart' show decodeMaxSide;
 import 'package:gossiplog/features/photobooth/snowfall.dart';
 import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/photobooth_page.dart';
@@ -1467,7 +1468,7 @@ void main() {
     });
   }
 
-  group('내 이미지 스티커', () {
+  group('내 이미지(스티커·배경지)', () {
     final myImageButton = find.byKey(const Key('photobooth-sticker-my-image'));
     Finder thumb(int i) => find.byKey(Key('photobooth-my-image-$i'));
     final deleteButton = find.byKey(const Key('photobooth-sticker-delete'));
@@ -1672,6 +1673,112 @@ void main() {
       expect(thumb(0), findsOneWidget);
       expect(made.single.debugDisposed, isFalse);
     });
+
+    final mineFrame = find.byKey(const Key('photobooth-frame-my-image'));
+    Future<void> tapMineFrame(WidgetTester tester) async {
+      await tester.ensureVisible(mineFrame);
+      await tester.tap(mineFrame);
+      await settle(tester);
+    }
+
+    testWidgets('배경지 끝 "내 이미지"를 고르면 그 이미지로 다시 합성하고 필터·문구·스티커는 그대로', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await tester.tap(find.byKey(const Key('photobooth-filter-winter')));
+      await tester.tap(find.byKey(const Key('photobooth-sticker-star')));
+      await tester.pump(debounce);
+      await tester.pump();
+      final star = composed.last.style.stickers.single;
+
+      await tapMineFrame(tester);
+      expect(maxSides, [decodeMaxSide], reason: '배경지는 스트립 크기에 맞춰 크게 디코드');
+      expect(picker.clearCount, 1);
+      final style = composed.last.style;
+      expect(style.backdrop, same(made.single));
+      expect(style.filter, PhotoFilter.winter);
+      expect(style.stickers.single, star);
+      expect(composed.last.shots, composed.first.shots);
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: true));
+      expect(tester.getSemantics(frameThumb(XmasFrame.snowNight)),
+          isSemantics(isSelected: false));
+      expect(find.text('내 이미지'), findsWidgets);
+
+      // 다른 배경지로 갔다가 돌아오면 다시 고르지 않고 같은 이미지를 쓴다.
+      await tapFrame(tester, XmasFrame.snowman);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.backdrop, isNull);
+      expect(composed.last.frame, XmasFrame.snowman);
+      await tapMineFrame(tester);
+      expect(picker.pickCalls, 1);
+      expect(composed.last.style.backdrop, same(made.single));
+      expect(made.single.debugDisposed, isFalse);
+    });
+
+    testWidgets('고른 상태에서 다시 누르면 이미지를 바꾸고, 앞 이미지는 화면에서 내려간 뒤 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await tapMineFrame(tester);
+      await tapMineFrame(tester);
+      expect(picker.pickCalls, 2);
+      expect(composed.last.style.backdrop, same(made[1]));
+      expect(made[0].debugDisposed, isTrue);
+      expect(made[1].debugDisposed, isFalse);
+    });
+
+    testWidgets('처음 고르다 취소하거나 실패하면 배경지는 그대로다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      picker.cancel = true;
+      await tapMineFrame(tester);
+      expect(composed, hasLength(1));
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.getSemantics(frameThumb(XmasFrame.snowNight)),
+          isSemantics(isSelected: true));
+      picker.cancel = false;
+      picker.content =
+          (i) => [0, 0, 0, 0x18, ...ascii.encode('ftypheic'), 0, 0, 0, 0];
+      await tapMineFrame(tester);
+      expect(find.text('JPG·PNG·WebP·GIF 사진만 쓸 수 있어요.'), findsOneWidget);
+      expect(composed, hasLength(1));
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: false));
+    });
+
+    testWidgets('다시 합성이 실패하면 앞 배경지로 되돌리고 알린다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      composeHolds = [];
+      await tapMineFrame(tester);
+      composeHolds!.single.completeError(StateError('decode'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('배경지를 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
+      expect(tester.getSemantics(frameThumb(XmasFrame.snowNight)),
+          isSemantics(isSelected: true));
+      expect(made.single.debugDisposed, isFalse, reason: '다시 누르면 고른 이미지를 쓴다');
+      composeHolds = null;
+      await tapMineFrame(tester);
+      expect(picker.pickCalls, 1);
+      expect(composed.last.style.backdrop, same(made.single));
+    });
+
+    testWidgets('다시 찍어도 고른 내 이미지 배경지로 새 결과를 만들고, 떠나면 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await tapMineFrame(tester);
+      await tester.tap(find.text('다시 찍기'));
+      await tester.pump();
+      await shootAll(tester);
+      expect(composed.last.style.backdrop, same(made.single));
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: true));
+      await tester.pumpWidget(const SizedBox());
+      expect(made.single.debugDisposed, isTrue);
+    });
   });
 
   group('화면 크기별 배치', () {
@@ -1742,6 +1849,11 @@ void main() {
       await tester.pump();
       expect(tester.getRect(mine).right, lessThanOrEqualTo(size.width),
           reason: '$size: 내 이미지 스티커 버튼');
+      final mineFrame = find.byKey(const Key('photobooth-frame-my-image'));
+      await tester.ensureVisible(mineFrame);
+      await tester.pump();
+      expect(tester.getRect(mineFrame).right, lessThanOrEqualTo(size.width),
+          reason: '$size: 내 이미지 배경지');
       expect(tester.takeException(), isNull);
       if (wide) {
         expect(save.left, greaterThanOrEqualTo(strip.right));
