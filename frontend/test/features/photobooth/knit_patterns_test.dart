@@ -1,0 +1,157 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gossiplog/features/photobooth/knit_patterns.dart';
+
+Future<ByteData> _render(
+    int w, int h, void Function(Canvas canvas) paint) async {
+  final recorder = ui.PictureRecorder();
+  paint(Canvas(recorder));
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(w, h);
+  picture.dispose();
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  return data!;
+}
+
+Color _at(ByteData d, int w, int x, int y) {
+  final i = (y * w + x) * 4;
+  return Color.fromARGB(
+      d.getUint8(i + 3), d.getUint8(i), d.getUint8(i + 1), d.getUint8(i + 2));
+}
+
+double _dist(Color a, Color b) =>
+    (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs();
+
+/// 그림 안에서 [c]와 가까운 픽셀 비율.
+double _share(ByteData d, int w, int h, Color c, {double tol = 0.12}) {
+  var n = 0;
+  for (var y = 0; y < h; y += 2) {
+    for (var x = 0; x < w; x += 2) {
+      if (_dist(_at(d, w, x, y), c) < tol) n++;
+    }
+  }
+  return n / ((w / 2).ceil() * (h / 2).ceil());
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('패턴 7종(노르딕 니트가 기본, 맨 앞)과 색 5종', () {
+    expect(BoothPattern.values.map((p) => p.label), [
+      '노르딕 니트',
+      '도트',
+      '캔디 스트라이프',
+      '타탄 체크',
+      '눈꽃',
+      '트리',
+      '하트',
+    ]);
+    expect(BoothPalette.values.map((p) => p.label),
+        ['레드', '아이보리', '포레스트 그린', '네이비', '버건디']);
+    for (final c in BoothPalette.values) {
+      expect(_dist(c.base, c.motif), greaterThan(0.8),
+          reason: '${c.label}: 바탕과 무늬가 구분된다');
+    }
+  });
+
+  group('패턴 × 색', () {
+    const w = 240, h = 240;
+    final seen = <String, String>{};
+    for (final p in BoothPattern.values) {
+      for (final c in BoothPalette.values) {
+        test('${p.label} × ${c.label}: 바탕·무늬 색이 모두 보인다', () async {
+          final d = await _render(w, h, (canvas) {
+            paintPattern(canvas, const Rect.fromLTWH(0, 0, 240, 240), p, c,
+                unit: 0.5);
+          });
+          // 니트는 코 사이 그늘·하이라이트가 있어 색이 조금씩 흔들린다.
+          expect(_share(d, w, h, c.base, tol: 0.2), greaterThan(0.12),
+              reason: '바탕색');
+          expect(_share(d, w, h, c.motif, tol: 0.2), greaterThan(0.02),
+              reason: '무늬색');
+          final sig = _signature(d, w, h);
+          expect(seen.containsKey(sig), isFalse, reason: '${seen[sig]}와 같은 그림');
+          seen[sig] = '${p.label}×${c.label}';
+        });
+      }
+    }
+  });
+
+  test('같은 입력이면 같은 그림', () async {
+    for (final p in BoothPattern.values) {
+      Future<ByteData> once() => _render(200, 160, (canvas) {
+            paintPattern(canvas, const Rect.fromLTWH(0, 0, 200, 160), p,
+                BoothPalette.green);
+          });
+      final a = await once();
+      final b = await once();
+      expect(Uint8List.sublistView(a), Uint8List.sublistView(b),
+          reason: p.label);
+    }
+  });
+
+  test('주어진 영역 밖에는 그리지 않는다', () async {
+    for (final p in BoothPattern.values) {
+      final d = await _render(160, 160, (canvas) {
+        paintPattern(
+            canvas, const Rect.fromLTWH(30, 30, 100, 100), p, BoothPalette.red);
+      });
+      expect(_at(d, 160, 10, 10).a, 0, reason: p.label);
+      expect(_at(d, 160, 150, 150).a, 0, reason: p.label);
+      expect(_at(d, 160, 80, 80).a, 1, reason: p.label);
+    }
+  });
+
+  test('노르딕 니트는 무늬 띠에 보조색이 들어간다(레드 바탕에 그린 띠)', () async {
+    const w = 600, h = 900;
+    final d = await _render(w, h, (canvas) {
+      paintPattern(canvas, const Rect.fromLTWH(0, 0, 600, 900),
+          BoothPattern.nordic, BoothPalette.red);
+    });
+    expect(
+        _share(d, w, h, BoothPalette.red.accent, tol: 0.2), greaterThan(0.04));
+  });
+
+  // 눈으로 확인할 견본. XMAS_PREVIEW_DIR가 있을 때만 쓴다.
+  final outDir = Platform.environment['XMAS_PREVIEW_DIR'];
+  test('패턴 견본 PNG 저장', skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null,
+      () async {
+    const tile = 300.0;
+    final cols = BoothPalette.values.length;
+    final rows = BoothPattern.values.length;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        paintPattern(
+            canvas,
+            Rect.fromLTWH(c * (tile + 12), r * (tile + 12), tile, tile),
+            BoothPattern.values[r],
+            BoothPalette.values[c],
+            unit: 0.6);
+      }
+    }
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(
+        (cols * (tile + 12)).toInt(), (rows * (tile + 12)).toInt());
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$outDir/patterns.png').writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
+
+String _signature(ByteData d, int w, int h) {
+  final b = StringBuffer();
+  for (var y = 5; y < h; y += 23) {
+    for (var x = 3; x < w; x += 19) {
+      final c = _at(d, w, x, y);
+      b.write(
+          '${(c.r * 15).round()}${(c.g * 15).round()}${(c.b * 15).round()}');
+    }
+  }
+  return b.toString();
+}
