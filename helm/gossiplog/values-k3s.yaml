@@ -84,7 +84,7 @@ frontend:
   image:
     name: frontend
     # 2026-11-09 던전 중간 나가기 + 복습 종료 처리
-    tag: "sha-446239dde61b3b377be1eb0fd586bd45daf6d273"
+    tag: "sha-9a9f8a27e72e45ef5c57e25230fdadd13b565f0c"
   service:
     port: 80
     type: ClusterIP
