@@ -15,8 +15,40 @@ data:
         types { font/ttf ttf; }
         default_type application/octet-stream;
 
-        # Behind the Cloudflare tunnel $remote_addr is always the node; log the visitor IP.
-        log_format visitor '$http_cf_connecting_ip $remote_addr [$time_local] "$request" '
+        # 방문자 IP. cloudflared는 노드에서 돌고 ClusterIP로 들어와 nginx가 보는 주소는 cni0 게이트웨이
+        # 10.42.0.1이다(2026-12-22 access log 확인). 노드에는 공개 포트·Ingress가 없어 외부 요청은 모두
+        # Cloudflare를 거치고, Cloudflare는 CF-Connecting-IP를 항상 자기 값으로 덮어쓴다.
+        # 그래서 그 홉(10.42.0.1)에서 온 요청만 그 헤더를 $remote_addr로 쓴다. 다른 파드가 보낸 헤더는 무시한다.
+        # cloudflared를 파드로 옮기거나 노드를 늘리면 이 값을 같이 바꿔야 한다(안 바꾸면 모두 한 IP로 묶인다).
+        real_ip_header CF-Connecting-IP;
+        set_real_ip_from 10.42.0.1;
+
+        # IP당 레이트 리밋(Valkey와 무관해 gateway 레이트 리밋이 fail-open일 때도 남는다).
+        # api: 화면 하나 여는 데 병렬 요청 10여 개, 이후는 사람 손 속도. gateway는 사용자당 20~50r/s라
+        #      평균은 IP당 20r/s. 같은 IP 뒤(학교·회사·통신사 CGNAT) 여러 명이 동시에 앱을 열어도
+        #      넘치지 않게 burst는 100(한 명 화면 진입 10여 개 × 여러 명, 이미지 GET 포함).
+        # auth: 로그인·가입·소셜 교환은 사람이 하는 일이라 분당 10회, 연속 실패 재시도 정도만 burst 20.
+        #       gateway LoginRateLimitFilter(IP당 분당 10회, Redis)의 Redis 없는 백업이다.
+        # upload: POST /api/files/upload만 센다(GET 이미지 로딩은 빼려고 키를 메서드로 가른다).
+        #         채팅 첨부·포토부스 저장은 한 번에 몇 장이라 분당 20회, burst 10.
+        map $request_method $upload_limit_key {
+            POST    $binary_remote_addr;
+            default "";
+        }
+        limit_req_zone $binary_remote_addr zone=api:10m rate=20r/s;
+        limit_req_zone $binary_remote_addr zone=auth:10m rate=10r/m;
+        limit_req_zone $upload_limit_key zone=upload:10m rate=20r/m;
+        # 동시 연결: WebSocket은 탭마다 1개. CGNAT 뒤 여러 명을 감안해 IP당 50개.
+        # 업로드는 최대 55MB 본문이 오래 붙잡으므로 IP당 동시 3개.
+        limit_conn_zone $binary_remote_addr zone=ws_conn:10m;
+        limit_conn_zone $upload_limit_key zone=upload_conn:10m;
+        limit_req_status 429;
+        limit_conn_status 429;
+        limit_req_log_level warn;
+        limit_conn_log_level warn;
+
+        # 첫 칸은 real_ip로 고른 방문자 IP, 둘째 칸은 실제 접속 홉.
+        log_format visitor '$remote_addr $realip_remote_addr [$time_local] "$request" '
                            '$status $body_bytes_sent rt=$request_time "$http_referer" "$http_user_agent"';
         access_log /var/log/nginx/access.log visitor;
 
@@ -56,45 +88,94 @@ data:
                 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
             }
 
+            # nginx가 거절한 요청(limit_req/limit_conn)은 gateway와 같은 모양의 JSON 429로 돌려준다.
+            # gateway가 낸 429는 proxy_intercept_errors가 꺼져 있어 그대로 지나간다.
+            error_page 429 = @rate_limited;
+            location @rate_limited {
+                default_type application/json;
+                add_header Retry-After 1 always;
+                return 429 '{"status":429,"code":"TOO_MANY_REQUESTS","message":"요청이 너무 많습니다. 잠시 후 다시 시도해주세요."}';
+            }
+
+            # gateway로 넘기는 IP 헤더는 모두 real_ip로 고른 $remote_addr로 덮어쓴다.
+            # 클라이언트가 보낸 X-Forwarded-For·X-Real-IP·CF-Connecting-IP가 뒤로 새지 않게 한다.
+
             # API proxy
             location /api/ {
+                limit_req zone=api burst=100 nodelay;
                 proxy_pass http://{{ .Release.Name }}-gateway-service:{{ .Values.gatewayServicePort }};
                 proxy_http_version 1.1;
                 proxy_set_header Upgrade $http_upgrade;
                 proxy_set_header Connection 'upgrade';
                 proxy_set_header Host $host;
                 proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header CF-Connecting-IP $remote_addr;
                 proxy_set_header X-Forwarded-Proto $scheme;
                 proxy_cache_bypass $http_upgrade;
             }
 
-            # WebSocket proxy (SockJS)
+            # 로그인·가입·소셜 교환·로그아웃·비밀번호 변경. 전부 사람이 가끔 하는 요청이다.
+            location /api/auth/ {
+                limit_req zone=auth burst=20 nodelay;
+                proxy_pass http://{{ .Release.Name }}-gateway-service:{{ .Values.gatewayServicePort }};
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header CF-Connecting-IP $remote_addr;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+
+            # 파일 업로드(POST)와 이미지·파일 내려받기(GET). 업로드만 upload/upload_conn에 걸린다.
+            location /api/files/ {
+                limit_req zone=api burst=100 nodelay;
+                limit_req zone=upload burst=10 nodelay;
+                limit_conn upload_conn 3;
+                proxy_pass http://{{ .Release.Name }}-gateway-service:{{ .Values.gatewayServicePort }};
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header CF-Connecting-IP $remote_addr;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+
             # 소셜 로그인: 제공자 인가 요청 시작과 콜백은 gateway의 Spring Security가 처리한다.
+            # 로그인 한 번에 시작·콜백이 한 번씩이라 auth 한도를 같이 쓴다.
             location /oauth2/ {
+                limit_req zone=auth burst=20 nodelay;
                 proxy_pass http://{{ .Release.Name }}-gateway-service:{{ .Values.gatewayServicePort }};
                 proxy_set_header Host $host;
                 proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header CF-Connecting-IP $remote_addr;
                 proxy_set_header X-Forwarded-Proto $scheme;
             }
 
             location /login/oauth2/ {
+                limit_req zone=auth burst=20 nodelay;
                 proxy_pass http://{{ .Release.Name }}-gateway-service:{{ .Values.gatewayServicePort }};
                 proxy_set_header Host $host;
                 proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header CF-Connecting-IP $remote_addr;
                 proxy_set_header X-Forwarded-Proto $scheme;
             }
 
+            # WebSocket proxy (SockJS)
+            # 핸드셰이크 폭주(재연결 루프)는 api 한도, 붙어 있는 소켓 수는 ws_conn으로 묶는다.
             location /ws/ {
+                limit_req zone=api burst=100 nodelay;
+                limit_conn ws_conn 50;
                 proxy_pass http://{{ .Release.Name }}-gateway-service:{{ .Values.gatewayServicePort }};
                 proxy_http_version 1.1;
                 proxy_set_header Upgrade $http_upgrade;
                 proxy_set_header Connection "upgrade";
                 proxy_set_header Host $host;
                 proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header CF-Connecting-IP $remote_addr;
                 proxy_set_header X-Forwarded-Proto $scheme;
                 proxy_read_timeout 3600s;
                 proxy_send_timeout 3600s;
@@ -102,13 +183,16 @@ data:
 
             # Native WebSocket proxy (Flutter STOMP)
             location /ws-native {
+                limit_req zone=api burst=100 nodelay;
+                limit_conn ws_conn 50;
                 proxy_pass http://{{ .Release.Name }}-gateway-service:{{ .Values.gatewayServicePort }};
                 proxy_http_version 1.1;
                 proxy_set_header Upgrade $http_upgrade;
                 proxy_set_header Connection "upgrade";
                 proxy_set_header Host $host;
                 proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-For $remote_addr;
+                proxy_set_header CF-Connecting-IP $remote_addr;
                 proxy_set_header X-Forwarded-Proto $scheme;
                 proxy_read_timeout 3600s;
                 proxy_send_timeout 3600s;

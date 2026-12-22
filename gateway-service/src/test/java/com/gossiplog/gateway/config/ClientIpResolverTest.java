@@ -30,13 +30,13 @@ class ClientIpResolverTest {
     }
 
     @Test
-    void resolve_withoutCfHeader_usesFirstXForwardedForValue() {
+    void resolve_withoutCfHeader_ignoresForgedXForwardedFor() {
+        // XFF 첫 값은 클라이언트가 마음대로 넣을 수 있다. 바꿔 가며 보내 IP 기반 제한을 피하지 못하게 무시한다.
         var req = MockServerHttpRequest.get("/")
                 .header("X-Forwarded-For", "198.51.100.9, 10.0.0.2")
-                .header("X-Real-IP", "10.0.0.2")
                 .remoteAddress(new InetSocketAddress("10.0.0.1", 1))
                 .build();
-        assertEquals("198.51.100.9", ClientIpResolver.resolve(req));
+        assertEquals("10.0.0.1", ClientIpResolver.resolve(req));
     }
 
     @Test
