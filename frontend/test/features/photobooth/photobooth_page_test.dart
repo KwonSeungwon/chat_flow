@@ -64,7 +64,8 @@ class FakeCamera implements BoothCamera {
     calls++;
     if (hold != null) return hold!.future;
     if (failOn.contains(calls)) throw StateError('shot failed');
-    return Uint8List.fromList(_png);
+    // 컷마다 끝에 순번 바이트를 붙여 구분한다(PNG는 IEND 뒤를 무시한다).
+    return Uint8List.fromList([..._png, calls]);
   }
 
   @override
@@ -274,6 +275,31 @@ void main() {
     await tester.pump(PhotoboothPage.freezeDuration); // 정지 화면 끝, 다음 카운트다운 시작
   }
 
+  const shotCount = PhotoboothPage.shotCount;
+
+  /// 남은 컷을 모두 찍는다(셔터는 이미 누른 상태). 끝나면 고르기 단계다.
+  Future<void> shootRemaining(WidgetTester tester, {int done = 0}) async {
+    for (var i = done; i < shotCount; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+  }
+
+  Finder takeTile(int i) => find.byKey(Key('photobooth-take-$i'));
+  final pickDone = find.byKey(const Key('photobooth-pick-done'));
+
+  /// 고르기 단계에서 [order] 순서로 네 장을 골라 완성한다.
+  Future<void> pickAndFinish(WidgetTester tester,
+      [List<int> order = const [0, 1, 2, 3]]) async {
+    for (final i in order) {
+      await tap(tester, takeTile(i));
+      await tester.pump();
+    }
+    await tap(tester, pickDone);
+    await tester.pump();
+    await tester.pump();
+  }
+
   testWidgets('진입하면 프레임 고르기 없이 바로 촬영 화면이다', (tester) async {
     await pump(tester);
     await startCapture(tester);
@@ -290,10 +316,9 @@ void main() {
 
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
-    await tester.pump();
+    await shootRemaining(tester);
+    expect(composed, isEmpty, reason: '여덟 장을 찍고 네 장을 고른 뒤에 합성한다');
+    await pickAndFinish(tester);
     expect(composed, hasLength(1));
     expect(composed.single.pattern, BoothPattern.values.first,
         reason: '처음 결과는 첫 번째 배경지');
@@ -314,7 +339,7 @@ void main() {
         reason: '고른 배경지 이름을 보여 준다');
   });
 
-  testWidgets('셔터 한 번에 3초 카운트다운을 네 번 이어서 찍는다', (tester) async {
+  testWidgets('셔터 한 번에 3초 카운트다운을 여덟 번 이어서 찍는다(n/8)', (tester) async {
     await pump(tester);
     await startCapture(tester);
     await tap(tester, shutter);
@@ -333,10 +358,15 @@ void main() {
     expect(find.byKey(const Key('photobooth-flash')), findsNothing);
     // 다음 컷 카운트다운이 셔터 없이 이어진다.
     expect(find.text('3'), findsOneWidget);
-    for (var i = 0; i < 3; i++) {
+    expect(find.text('1 / 8'), findsOneWidget);
+    for (var i = 1; i < shotCount - 1; i++) {
       await oneShot(tester);
     }
-    expect(cameras.single.calls, 4);
+    expect(find.text('7 / 8'), findsOneWidget);
+    expect(composed, isEmpty);
+    await oneShot(tester);
+    expect(cameras.single.calls, 8);
+    expect(PhotoboothPage.shotCount, 8);
   });
 
   group('촬영 리듬', () {
@@ -443,11 +473,9 @@ void main() {
 
       await tap(tester, shutter);
       await tester.pump();
-      for (var i = 0; i < 3; i++) {
-        await oneShot(tester);
-      }
-      await tester.pump();
-      expect(cameras.single.calls, 4);
+      await shootRemaining(tester, done: 1);
+      expect(cameras.single.calls, 8);
+      await pickAndFinish(tester);
       expect(composed.single.shots, hasLength(4));
     });
 
@@ -476,9 +504,8 @@ void main() {
     await startCapture(tester);
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
+    await shootRemaining(tester);
+    await pickAndFinish(tester);
     expect(composed.single.mirror, isFalse);
   });
 
@@ -487,9 +514,8 @@ void main() {
     await startCapture(tester);
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
+    await shootRemaining(tester);
+    await pickAndFinish(tester);
     expect(composed.single.mirror, isTrue);
   });
 
@@ -509,11 +535,9 @@ void main() {
 
     await tap(tester, find.text('이 컷 다시 찍기'));
     await tester.pump();
-    for (var i = 0; i < 3; i++) {
-      await oneShot(tester);
-    }
-    await tester.pump();
-    expect(cameras.single.calls, 5);
+    await shootRemaining(tester, done: 1);
+    expect(cameras.single.calls, 9);
+    await pickAndFinish(tester);
     expect(composed.single.shots, hasLength(4));
     expect(find.text('사진 저장'), findsOneWidget);
   });
@@ -590,22 +614,24 @@ void main() {
     expect(composed, isEmpty);
   });
 
-  testWidgets('카메라를 못 쓰면 안내 후 사진 4장 고르기로 같은 합성을 한다', (tester) async {
+  testWidgets('카메라를 못 쓰면 안내 후 사진 4~8장 고르기, 정확히 4장이면 바로 결과', (tester) async {
     makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
     await pump(tester);
     await startCapture(tester);
     expect(find.text('카메라를 쓸 수 없어요'), findsOneWidget);
     expect(shutter, findsNothing);
 
-    picker.pickCount = 3;
-    await tap(tester, find.text('사진 4장 고르기'));
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('사진을 4장 골라 주세요. 지금 3장을 골랐어요.'), findsOneWidget);
-    expect(composed, isEmpty);
+    for (final n in [3, 9]) {
+      picker.pickCount = n;
+      await tap(tester, find.text('사진 4~8장 고르기'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('사진을 4~8장 골라 주세요. 지금 $n장을 골랐어요.'), findsOneWidget);
+      expect(composed, isEmpty);
+    }
 
     picker.pickCount = 4;
-    await tap(tester, find.text('사진 4장 고르기'));
+    await tap(tester, find.text('사진 4~8장 고르기'));
     await tester.pump();
     await tester.pump();
     await tester.pump();
@@ -623,6 +649,256 @@ void main() {
     expect(composed.last.mirror, isFalse);
   });
 
+  testWidgets('카메라 없음: 5~8장을 고르면 같은 고르기 단계를 거친다', (tester) async {
+    makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
+    await pump(tester);
+    await startCapture(tester);
+    picker.pickCount = 6;
+    await tap(tester, find.text('사진 4~8장 고르기'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(composed, isEmpty);
+    for (var i = 0; i < 6; i++) {
+      expect(takeTile(i), findsOneWidget);
+    }
+    expect(takeTile(6), findsNothing);
+    await pickAndFinish(tester, [5, 0, 3, 1]);
+    expect(composed.single.shots.map((b) => b.last), [5, 0, 3, 1]);
+    expect(composed.single.mirror, isFalse);
+    expect(find.text('사진 다시 고르기'), findsOneWidget);
+  });
+
+  group('여덟 장 중 네 장 고르기', () {
+    Future<void> toPick(WidgetTester tester) async {
+      await pump(tester);
+      await startCapture(tester);
+      await tap(tester, shutter);
+      await tester.pump();
+      await shootRemaining(tester);
+    }
+
+    String? badge(WidgetTester tester, int i) {
+      final f = find.descendant(
+          of: takeTile(i),
+          matching: find.byKey(const Key('photobooth-take-badge')));
+      if (f.evaluate().isEmpty) return null;
+      return tester.widget<Text>(f).data;
+    }
+
+    bool doneEnabled(WidgetTester tester) =>
+        tester.widget<BoothPrimaryButton>(pickDone).onPressed != null;
+
+    testWidgets('여덟 장을 찍으면 카메라를 끄고 고르기 단계로 간다', (tester) async {
+      await toPick(tester);
+      expect(cameras.single.disposed, isTrue);
+      expect(composed, isEmpty);
+      for (var i = 0; i < 8; i++) {
+        expect(takeTile(i), findsOneWidget);
+        expect(badge(tester, i), isNull);
+      }
+      expect(find.text('0 / 4'), findsOneWidget);
+      expect(doneEnabled(tester), isFalse);
+      expect(shutter, findsNothing);
+      expect(find.text('다시 찍기'), findsOneWidget);
+    });
+
+    testWidgets('탭한 순서가 칸 순서(배지 1~4), 다시 탭하면 빠지고 번호가 당겨진다', (tester) async {
+      await toPick(tester);
+      for (final i in [5, 2, 7]) {
+        await tap(tester, takeTile(i));
+        await tester.pump();
+      }
+      expect([badge(tester, 5), badge(tester, 2), badge(tester, 7)],
+          ['1', '2', '3']);
+      expect(tester.getSemantics(takeTile(2)), isSemantics(isSelected: true));
+      await tap(tester, takeTile(2));
+      await tester.pump();
+      expect(badge(tester, 2), isNull);
+      expect([badge(tester, 5), badge(tester, 7)], ['1', '2']);
+      expect(doneEnabled(tester), isFalse);
+      await tap(tester, takeTile(0));
+      await tester.pump();
+      await tap(tester, takeTile(3));
+      await tester.pump();
+      expect(find.text('4 / 4'), findsOneWidget);
+      expect(doneEnabled(tester), isTrue);
+      await tap(tester, pickDone);
+      await tester.pump();
+      await tester.pump();
+      // 컷 순번은 1부터(첫 컷이 1).
+      expect(composed.single.shots.map((b) => b.last), [6, 8, 1, 4]);
+    });
+
+    testWidgets('네 장을 고른 뒤 다른 사진을 누르면 더 고르지 않고 안내한다', (tester) async {
+      await toPick(tester);
+      for (final i in [0, 1, 2, 3]) {
+        await tap(tester, takeTile(i));
+        await tester.pump();
+      }
+      await tap(tester, takeTile(6));
+      await tester.pump();
+      expect(badge(tester, 6), isNull);
+      expect(find.text('네 장까지 고를 수 있어요. 고른 사진을 눌러 빼고 골라요.'), findsOneWidget);
+      expect(find.text('4 / 4'), findsOneWidget);
+    });
+
+    testWidgets('길게 누르거나 확대 버튼으로 크게 보고, 거기서 고르거나 뺀다', (tester) async {
+      await toPick(tester);
+      final viewer = find.byKey(const Key('photobooth-take-viewer'));
+      await tester.ensureVisible(takeTile(3));
+      await tester.pump();
+      await tester.longPress(takeTile(3));
+      await tester.pumpAndSettle();
+      expect(viewer, findsOneWidget);
+      expect(find.text('4번째 사진'), findsOneWidget);
+      await tap(tester, find.text('이 사진 고르기'));
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+      expect(badge(tester, 3), '1');
+
+      await tap(tester, find.byKey(const Key('photobooth-take-zoom-3')));
+      await tester.pumpAndSettle();
+      expect(find.text('고른 사진에서 빼기'), findsOneWidget);
+      await tap(tester, find.text('고른 사진에서 빼기'));
+      await tester.pumpAndSettle();
+      expect(badge(tester, 3), isNull);
+
+      // 크게 보기에서 옆 사진으로 넘긴다.
+      await tap(tester, find.byKey(const Key('photobooth-take-zoom-0')));
+      await tester.pumpAndSettle();
+      await tap(tester, find.byKey(const Key('photobooth-viewer-next')));
+      await tester.pumpAndSettle();
+      expect(find.text('2번째 사진'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('photobooth-viewer-close')));
+      await tester.pumpAndSettle();
+      expect(viewer, findsNothing);
+    });
+
+    testWidgets('고르기 썸네일은 줄여서 디코드하고, 화면을 떠나면 이미지 캐시에서 뺀다', (tester) async {
+      await toPick(tester);
+      final images = tester
+          .widgetList<Image>(
+              find.descendant(of: takeTile(0), matching: find.byType(Image)))
+          .toList();
+      expect(images, isNotEmpty);
+      final provider = images.first.image;
+      expect(provider, isA<ResizeImage>());
+      expect((provider as ResizeImage).width, lessThanOrEqualTo(480));
+      final cache = PaintingBinding.instance.imageCache;
+      final key = await provider.obtainKey(ImageConfiguration.empty);
+      expect(cache.containsKey(key), isTrue);
+      await tester.pumpWidget(const SizedBox());
+      expect(cache.containsKey(key), isFalse);
+    });
+
+    testWidgets('다시 찍기를 누르면 찍은 여덟 장을 버리고 캐시에서도 뺀다', (tester) async {
+      await toPick(tester);
+      final provider = tester
+          .widget<Image>(
+              find.descendant(of: takeTile(0), matching: find.byType(Image)))
+          .image;
+      final key = await provider.obtainKey(ImageConfiguration.empty);
+      await tap(tester, find.text('다시 찍기'));
+      await tester.pump();
+      await tester.pump();
+      expect(PaintingBinding.instance.imageCache.containsKey(key), isFalse);
+      expect(find.text('0 / 8'), findsOneWidget);
+      expect(cameras, hasLength(2));
+    });
+
+    testWidgets('결과에서 사진 다시 고르기: 배경·스티커·문구를 그대로 두고 사진만 바꿔 다시 합성한다',
+        (tester) async {
+      await toPick(tester);
+      await pickAndFinish(tester, [0, 1, 2, 3]);
+      await tapFrame(tester, BoothPattern.hearts);
+      await tester.pump();
+      await tester.pump();
+      await tester.enterText(
+          find.byKey(const Key('photobooth-caption')), '둘이서');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tap(tester, find.byKey(const Key('photobooth-sticker-star')));
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump();
+      final before = composed.last.style;
+      final n = composed.length;
+
+      await tap(tester, find.text('사진 다시 고르기'));
+      await tester.pump();
+      // 지금 칸에 들어간 순서가 골라져 있다.
+      expect(
+          [for (var i = 0; i < 4; i++) badge(tester, i)], ['1', '2', '3', '4']);
+      // 그대로 완성하면 다시 합성하지 않는다.
+      await tap(tester, pickDone);
+      await tester.pump();
+      await tester.pump();
+      expect(composed, hasLength(n));
+      expect(find.text('사진 저장'), findsOneWidget);
+
+      await tap(tester, find.text('사진 다시 고르기'));
+      await tester.pump();
+      await tap(tester, takeTile(1)); // 2번 칸을 빼고
+      await tester.pump();
+      await tap(tester, takeTile(6)); // 7번째 사진을 넣는다(4번째로)
+      await tester.pump();
+      await tap(tester, pickDone);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.shots.map((b) => b.last), [1, 3, 4, 7]);
+      final after = composed.last.style;
+      expect(after.pattern, before.pattern);
+      expect(after.caption, '둘이서');
+      expect(after.stickers, before.stickers,
+          reason: '스티커는 칸 기준이라 사진이 바뀌어도 칸 자리에 남는다');
+      expect(find.text('사진 저장'), findsOneWidget);
+      expect(cameras, hasLength(1), reason: '카메라를 다시 켜지 않는다');
+    });
+
+    testWidgets('다시 고른 사진으로 합성하다 실패하면 이전 사진으로 되돌리고 알린다', (tester) async {
+      await toPick(tester);
+      await pickAndFinish(tester, [0, 1, 2, 3]);
+      final first = shownStrip(tester);
+      await tap(tester, find.text('사진 다시 고르기'));
+      await tester.pump();
+      await tap(tester, takeTile(0));
+      await tester.pump();
+      await tap(tester, takeTile(7));
+      await tester.pump();
+      composeHolds = [];
+      await tap(tester, pickDone);
+      await tester.pump();
+      composeHolds!.single.completeError(StateError('decode'));
+      await tester.pump();
+      await tester.pump();
+      expect(shownStrip(tester), first);
+      expect(find.text('사진을 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
+      composeHolds = null;
+      // 다음 꾸미기 합성은 원래 사진으로 한다.
+      await tapFrame(tester, BoothPattern.dots);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.shots.map((b) => b.last), [1, 2, 3, 4]);
+      await tap(tester, find.text('사진 다시 고르기'));
+      await tester.pump();
+      expect(
+          [for (var i = 0; i < 4; i++) badge(tester, i)], ['1', '2', '3', '4']);
+      expect(badge(tester, 7), isNull);
+    });
+
+    testWidgets('정확히 네 장(카메라 없음)이면 사진 다시 고르기가 없다', (tester) async {
+      makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
+      await pump(tester);
+      await startCapture(tester);
+      await tap(tester, find.text('사진 4~8장 고르기'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('사진 저장'), findsOneWidget);
+      expect(find.text('사진 다시 고르기'), findsNothing);
+    });
+  });
+
   group('카메라 오류는 원인별로 무엇을 하면 되는지 알려 준다', () {
     const cases = {
       'CameraAccessDenied': '카메라 권한이 꺼져 있어요',
@@ -637,7 +913,7 @@ void main() {
         await startCapture(tester);
         expect(find.text(title), findsOneWidget);
         // 어떤 원인이든 사진 고르기 대체 경로는 남는다.
-        expect(find.text('사진 4장 고르기'), findsOneWidget);
+        expect(find.text('사진 4~8장 고르기'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     });
@@ -647,7 +923,7 @@ void main() {
     makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
     await pump(tester);
     await startCapture(tester);
-    await tap(tester, find.text('사진 4장 고르기'));
+    await tap(tester, find.text('사진 4~8장 고르기'));
     await tester.pump();
     await tester.pump();
     await tester.pump();
@@ -666,7 +942,7 @@ void main() {
     picker.content = (i) => i == 2
         ? [0, 0, 0, 0x18, ...ascii.encode('ftypheic'), 0, 0, 0, 0]
         : [..._png, i];
-    await tap(tester, find.text('사진 4장 고르기'));
+    await tap(tester, find.text('사진 4~8장 고르기'));
     await tester.pump();
     await tester.pump();
     await tester.pump();
@@ -680,7 +956,7 @@ void main() {
       ..setUint32(16, 20000)
       ..setUint32(20, 20000);
     picker.content = (i) => bomb;
-    await tap(tester, find.text('사진 4장 고르기'));
+    await tap(tester, find.text('사진 4~8장 고르기'));
     await tester.pump();
     await tester.pump();
     await tester.pump();
@@ -693,10 +969,8 @@ void main() {
     await startCapture(tester);
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
-    await tester.pump();
+    await shootRemaining(tester);
+    await pickAndFinish(tester);
     await tap(tester, find.text('사진 저장'));
     await tester.pump();
     await tester.pump();
@@ -709,10 +983,8 @@ void main() {
     await startCapture(tester);
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
-    await tester.pump();
+    await shootRemaining(tester);
+    await pickAndFinish(tester);
   }
 
   testWidgets('결과 화면에서 배경지를 바꾸면 다시 찍지 않고 같은 사진·꾸미기로 다시 합성한다', (tester) async {
@@ -963,21 +1235,26 @@ void main() {
     });
   });
 
-  testWidgets('네 번째 컷 뒤 합성이 실패하면 정지 화면을 걷고 라이브 미리보기로 돌아간다', (tester) async {
+  testWidgets('고른 네 장으로 합성하다 실패하면 고르기 단계에 남아 다시 완성할 수 있다', (tester) async {
     await pump(tester);
     composeHolds = [];
     await startCapture(tester);
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
+    await shootRemaining(tester);
+    await pickAndFinish(tester, [4, 5, 6, 7]);
     composeHolds!.single.completeError(StateError('decode'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('네컷을 만들지 못했어요. 다시 찍어 주세요.'), findsOneWidget);
-    expect(find.byKey(const Key('photobooth-freeze')), findsNothing);
-    expect(find.byKey(const Key('fake-preview')), findsOneWidget);
+    expect(find.text('네컷을 만들지 못했어요. 다시 눌러 주세요.'), findsOneWidget);
+    expect(takeTile(0), findsOneWidget, reason: '찍은 여덟 장과 고른 순서가 남는다');
+    composeHolds = null;
+    await tap(tester, pickDone);
+    await tester.pump();
+    await tester.pump();
+    expect(composed, hasLength(2));
+    expect(composed.last.shots.map((b) => b.last), [5, 6, 7, 8]);
+    expect(find.text('사진 저장'), findsOneWidget);
   });
 
   group('하단 문구', () {
@@ -1122,32 +1399,28 @@ void main() {
     await tester.pump();
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
-    await tester.pump();
+    await shootRemaining(tester);
+    await pickAndFinish(tester);
     expect(composed.length, before + 1, reason: '다시 찍은 사진으로 새로 합성했다');
     expect(composed.last.pattern, BoothPattern.trees);
     expect(tester.getSemantics(frameThumb(BoothPattern.trees)),
         isSemantics(isSelected: true));
   });
 
-  testWidgets('다시 찍기는 카메라를 새로 켜고 네 장을 처음부터 찍는다', (tester) async {
+  testWidgets('다시 찍기는 카메라를 새로 켜고 여덟 장을 처음부터 찍는다', (tester) async {
     await pump(tester);
     await startCapture(tester);
     await tap(tester, shutter);
     await tester.pump();
-    for (var i = 0; i < 4; i++) {
-      await oneShot(tester);
-    }
-    await tester.pump();
+    await shootRemaining(tester);
+    await pickAndFinish(tester);
     await tap(tester, find.text('다시 찍기'));
     await tester.pump();
     await tester.pump();
     expect(cameras, hasLength(2));
     expect(cameras.last.initialized, isTrue);
     expect(shutter, findsOneWidget);
-    expect(find.text('0 / 4'), findsOneWidget);
+    expect(find.text('0 / 8'), findsOneWidget);
   });
 
   group('필터', () {
@@ -1177,10 +1450,8 @@ void main() {
       expect(filterAround(tester, find.byKey(const Key('photobooth-freeze'))),
           PhotoFilter.mono.colorFilter);
       await tester.pump(PhotoboothPage.freezeDuration);
-      for (var i = 0; i < 3; i++) {
-        await oneShot(tester);
-      }
-      await tester.pump();
+      await shootRemaining(tester, done: 1);
+      await pickAndFinish(tester);
       expect(composed.single.style.filter, PhotoFilter.mono);
     });
 
@@ -1272,10 +1543,8 @@ void main() {
       await tester.pump();
       await tap(tester, shutter);
       await tester.pump();
-      for (var i = 0; i < 4; i++) {
-        await oneShot(tester);
-      }
-      await tester.pump();
+      await shootRemaining(tester);
+      await pickAndFinish(tester);
       expect(composed.single.style.snowSeed, isNull);
     });
   });
@@ -1463,10 +1732,8 @@ void main() {
       await tester.pump();
       await tap(tester, shutter);
       await tester.pump();
-      for (var i = 0; i < 4; i++) {
-        await oneShot(tester);
-      }
-      await tester.pump();
+      await shootRemaining(tester);
+      await pickAndFinish(tester);
       expect(composed.last.style.stickers, isEmpty);
     });
 
@@ -1611,10 +1878,8 @@ void main() {
 
       await tap(tester, shutter);
       await tester.pump();
-      for (var i = 0; i < 4; i++) {
-        await oneShot(tester);
-      }
-      await tester.pump();
+      await shootRemaining(tester);
+      await pickAndFinish(tester);
       expect(tester.takeException(), isNull);
       final strip = tester.getRect(find.byKey(const Key('photobooth-result')));
       expect(strip.top, greaterThanOrEqualTo(0));
@@ -2047,10 +2312,17 @@ void main() {
 
       await tap(tester, shutter);
       await tester.pump();
-      for (var i = 0; i < 4; i++) {
-        await oneShot(tester);
-      }
-      await tester.pump();
+      await shootRemaining(tester);
+      // 고르기 화면: 넘침 없이 첫 줄 사진과 완성 버튼이 보인다.
+      expect(tester.takeException(), isNull, reason: '$size 고르기');
+      final firstTake = tester.getRect(takeTile(0));
+      expect(firstTake.right, lessThanOrEqualTo(size.width));
+      expect(firstTake.top, greaterThanOrEqualTo(0));
+      expect(firstTake.width / firstTake.height, closeTo(4 / 3, 0.02));
+      final done = tester.getRect(pickDone);
+      expect(done.bottom, lessThanOrEqualTo(size.height), reason: '$size 완성');
+      expect(done.right, lessThanOrEqualTo(size.width));
+      await pickAndFinish(tester);
       expect(tester.takeException(), isNull, reason: '$size 결과');
       Rect previewRect() => tester.getRect(resultStrip);
       void previewFits(StripFormat f) {

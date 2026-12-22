@@ -21,7 +21,7 @@ import 'strip_composer.dart';
 import 'strip_share.dart';
 import 'user_images.dart';
 
-enum _Stage { capture, result }
+enum _Stage { capture, pick, result }
 
 /// 플래시가 켜졌다가 사라지는 시간.
 const _flashFade = Duration(milliseconds: 280);
@@ -36,7 +36,8 @@ bool isWideBooth(Size size) => size.shortestSide >= 600 || size.width >= 900;
 bool isSideBySideResult(Size size) =>
     size.width >= 900 || (isWideBooth(size) && size.width > size.height);
 
-/// 크리스마스 네컷: 들어오면 바로 연속 촬영 → 결과에서 배경지·꾸미기 → 저장.
+/// 크리스마스 네컷: 들어오면 바로 여덟 장 연속 촬영 → 잘 나온 네 장 고르기 →
+/// 결과에서 배경지·꾸미기 → 저장.
 
 class PhotoboothPage extends ConsumerStatefulWidget {
   const PhotoboothPage({super.key});
@@ -44,7 +45,14 @@ class PhotoboothPage extends ConsumerStatefulWidget {
   /// 기본 타이머. 촬영 화면에서 [timerChoices] 중 하나로 바꿀 수 있다.
   static const countdownSeconds = 3;
   static const timerChoices = [3, 5, 10];
-  static const shotCount = 4;
+
+  /// 셔터 한 번에 찍는 장수. 이 중에서 [pickCount]장을 골라 칸에 넣는다.
+  static const shotCount = 8;
+  static const pickCount = 4;
+
+  /// 카메라가 없을 때 고를 수 있는 사진 장수.
+  static const minPhotos = pickCount;
+  static const maxPhotos = shotCount;
 
   /// 컷 사이에 방금 찍은 장면을 멈춰 보여 주는 시간.
   static const freezeDuration = Duration(milliseconds: 700);
@@ -91,7 +99,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   DateTime? _takenAt;
   bool _saving = false;
 
-  // 결과 화면에서 배경지를 바꿀 때 다시 합성할 원본(찍은 컷 또는 고른 사진).
+  // 고르기 단계의 후보(찍은 여덟 장 또는 기기에서 고른 4~8장)와 고른 순서(= 칸 순서).
+  List<Uint8List> _takes = const [];
+  List<int> _picked = const [];
+  // 화면의 스트립에 들어간 원본과 그 고른 순서. 다시 고르기가 실패하면 이 값으로 되돌린다.
+  List<Uint8List> _stripSources = const [];
+  List<int> _stripPicked = const [];
+
+  // 결과 화면에서 꾸미기를 바꿀 때 다시 합성할 원본(고른 네 장, 칸 순서).
   List<Uint8List> _sources = const [];
   bool _sourcesMirror = false;
   // 화면의 스트립에 들어간 꾸미기 값. 다시 합성이 실패하면 선택을 이 값으로 되돌린다.
@@ -191,6 +206,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _memoCtl.dispose();
     _stickerImages.disposeAll();
     _backdropImages.disposeAll();
+    _evictTakes();
     super.dispose();
   }
 
@@ -207,6 +223,16 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     final cam = _camera;
     _camera = null;
     cam?.dispose();
+  }
+
+  /// 고르기 썸네일·크게 보기·진행 썸네일로 디코드한 이미지를 캐시에서 뺀다.
+  /// 원본 여덟 장의 디코드본이 화면을 떠난 뒤에도 메모리에 남지 않게 한다.
+  void _evictTakes() {
+    for (final b in {..._takes, ..._shots}) {
+      for (final p in _takeImageProviders(b)) {
+        p.evict();
+      }
+    }
   }
 
   // ── 촬영 흐름
@@ -229,7 +255,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       _findingFaces = false;
       _faces = null;
       _facesFor = null;
+      _evictTakes();
       _sources = const [];
+      _takes = const [];
+      _picked = const [];
+      _stripSources = const [];
+      _stripPicked = const [];
       _stage = _Stage.capture;
       _shots.clear();
       _strip = null;
@@ -336,9 +367,86 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         if (!_disposed) _countdown();
       });
     } else {
-      setState(() => _running = false);
-      _compose(List.of(_shots), mirror: !cam.capturesMirrored);
+      _enterPick(List.unmodifiable(_shots), mirror: !cam.capturesMirrored);
     }
+  }
+
+  /// 여덟 장(또는 고른 5~8장)을 찍은 뒤 고르기 단계로 간다. 카메라는 끈다.
+  void _enterPick(List<Uint8List> takes, {required bool mirror}) {
+    _stopTimers();
+    _releaseCamera();
+    setState(() {
+      _running = false;
+      _flash = false;
+      _freezeShot = null;
+      _takes = takes;
+      _sourcesMirror = mirror;
+      _picked = const [];
+      _notice = null;
+      _stage = _Stage.pick;
+    });
+  }
+
+  /// 고르기: 안 고른 사진은 뒤에 붙이고(칸 순서), 고른 사진은 빼서 번호를 당긴다.
+  void _togglePick(int i) {
+    if (_composing) return;
+    if (_picked.contains(i)) {
+      setState(() {
+        _picked = [
+          for (final p in _picked)
+            if (p != i) p
+        ];
+        _notice = null;
+      });
+    } else if (_picked.length >= PhotoboothPage.pickCount) {
+      setState(() => _notice = '네 장까지 고를 수 있어요. 고른 사진을 눌러 빼고 골라요.');
+    } else {
+      setState(() {
+        _picked = [..._picked, i];
+        _notice = null;
+      });
+    }
+  }
+
+  /// "완성". 처음이면 합성해서 결과로, 결과에서 다시 고른 경우면 꾸미기는 그대로 두고
+  /// 원본만 바꿔 다시 합성한다(같은 네 장이면 합성하지 않고 돌아간다).
+  void _finishPick() {
+    if (_picked.length != PhotoboothPage.pickCount || _composing) return;
+    final sources =
+        List<Uint8List>.unmodifiable([for (final i in _picked) _takes[i]]);
+    if (_strip == null) {
+      _compose(sources, mirror: _sourcesMirror);
+      return;
+    }
+    if (listEquals(_picked, _stripPicked)) {
+      setState(() {
+        _sources = _stripSources;
+        _notice = null;
+        _stage = _Stage.result;
+      });
+      return;
+    }
+    setState(() {
+      _sources = sources;
+      _notice = null;
+      _stage = _Stage.result;
+    });
+    _recompose();
+  }
+
+  /// 결과에서 "사진 다시 고르기". 지금 칸에 들어간 순서를 골라 둔 채 고르기 단계로 간다.
+  void _repick() {
+    _captionDebounce?.cancel();
+    _captionDebounce = null;
+    setState(() {
+      _picked = List.of(_stripPicked);
+      _zoomCell = null;
+      _selectedSticker = null;
+      _notice = null;
+      _stage = _Stage.pick;
+    });
+    // 입력 중이던 문구·메모는 돌아가기 전에 반영한다.
+    _recompose();
   }
 
   Future<void> _compose(List<Uint8List> shots, {required bool mirror}) async {
@@ -364,6 +472,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _basePng = png;
         _baseStyle = style;
         _sources = shots;
+        _stripSources = shots;
+        _stripPicked = List.of(_picked);
         _sourcesMirror = mirror;
         _stripStyle = style;
         _stripCaptionText = _captionCtl.text;
@@ -376,9 +486,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       if (_disposed || gen != _composeGen) return;
       setState(() {
         _composing = false;
-        _freezeShot = null;
-        _shots.clear();
-        _notice = '네컷을 만들지 못했어요. 다시 찍어 주세요.';
+        _notice = _stage == _Stage.pick
+            ? '네컷을 만들지 못했어요. 다시 눌러 주세요.'
+            : '네컷을 만들지 못했어요. 다시 골라 주세요.';
       });
     }
   }
@@ -393,7 +503,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     final baseStyle = style.withoutStickers();
     final captionText = _captionCtl.text;
     final memoText = _memoCtl.text;
-    if (style == _stripStyle && baseStyle == _baseStyle) {
+    final sources = _sources;
+    final picked = List.of(_picked);
+    final sourcesChanged = !identical(sources, _stripSources);
+    if (style == _stripStyle && baseStyle == _baseStyle && !sourcesChanged) {
       // 화면·저장본과 같은 꾸미기로 돌아왔다. 세대만 올려 늦게 올 앞선 합성을 버린다.
       setState(() {
         _recomposing = false;
@@ -412,20 +525,22 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     });
     try {
       var base = _basePng!;
-      if (baseStyle != _baseStyle) {
-        base = await composer(_sources, baseStyle, takenAt,
-            mirror: _sourcesMirror);
+      if (baseStyle != _baseStyle || sourcesChanged) {
+        base =
+            await composer(sources, baseStyle, takenAt, mirror: _sourcesMirror);
         if (_disposed || gen != _composeGen) return;
       }
       final png = style.stickers.isEmpty
           ? base
-          : await composer(_sources, style, takenAt, mirror: _sourcesMirror);
+          : await composer(sources, style, takenAt, mirror: _sourcesMirror);
       if (_disposed || gen != _composeGen) return;
       setState(() {
         _strip = png;
         _basePng = base;
         _baseStyle = baseStyle;
         _stripStyle = style;
+        _stripSources = sources;
+        if (sourcesChanged) _stripPicked = picked;
         _stripCaptionText = captionText;
         _stripMemoText = memoText;
         _recomposing = false;
@@ -434,27 +549,31 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     } catch (_) {
       if (_disposed || gen != _composeGen) return;
       final shown = _stripStyle;
-      final message = style.pattern != shown.pattern ||
-              style.palette != shown.palette ||
-              !identical(style.backdrop, shown.backdrop)
-          ? '배경지를 바꾸지 못했어요. 다시 골라 주세요.'
-          : style.format != shown.format
-              ? '출력 형식을 바꾸지 못했어요. 다시 골라 주세요.'
-              : style.filter != shown.filter
-                  ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
-                  : style.snowSeed != shown.snowSeed
-                      ? '눈을 바꾸지 못했어요. 다시 눌러 주세요.'
-                      : !listEquals(style.stickers, shown.stickers)
-                          ? '스티커를 바꾸지 못했어요. 다시 해 주세요.'
-                          : style.caption != shown.caption
-                              ? '문구를 바꾸지 못했어요. 다시 입력해 주세요.'
-                              : '메모를 바꾸지 못했어요. 다시 입력해 주세요.';
+      final message = sourcesChanged
+          ? '사진을 바꾸지 못했어요. 다시 골라 주세요.'
+          : style.pattern != shown.pattern ||
+                  style.palette != shown.palette ||
+                  !identical(style.backdrop, shown.backdrop)
+              ? '배경지를 바꾸지 못했어요. 다시 골라 주세요.'
+              : style.format != shown.format
+                  ? '출력 형식을 바꾸지 못했어요. 다시 골라 주세요.'
+                  : style.filter != shown.filter
+                      ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
+                      : style.snowSeed != shown.snowSeed
+                          ? '눈을 바꾸지 못했어요. 다시 눌러 주세요.'
+                          : !listEquals(style.stickers, shown.stickers)
+                              ? '스티커를 바꾸지 못했어요. 다시 해 주세요.'
+                              : style.caption != shown.caption
+                                  ? '문구를 바꾸지 못했어요. 다시 입력해 주세요.'
+                                  : '메모를 바꾸지 못했어요. 다시 입력해 주세요.';
       _captionDebounce?.cancel();
       _captionDebounce = null;
       _stickerDebounce?.cancel();
       _stickerDebounce = null;
       setState(() {
         _recomposing = false;
+        _sources = _stripSources;
+        _picked = List.of(_stripPicked);
         _pattern = shown.pattern;
         _palette = shown.palette;
         _format = shown.format;
@@ -749,10 +868,10 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       withReadStream: true,
     );
     if (_disposed || result == null) return;
-    if (result.files.length != PhotoboothPage.shotCount) {
+    final n = result.files.length;
+    if (n < PhotoboothPage.minPhotos || n > PhotoboothPage.maxPhotos) {
       _clearPickedCopies();
-      setState(
-          () => _notice = '사진을 4장 골라 주세요. 지금 ${result.files.length}장을 골랐어요.');
+      setState(() => _notice = '사진을 4~8장 골라 주세요. 지금 $n장을 골랐어요.');
       return;
     }
     final bytes = <Uint8List>[];
@@ -770,7 +889,18 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       _clearPickedCopies();
     }
     if (_disposed) return;
-    await _compose(bytes, mirror: false);
+    final takes = List<Uint8List>.unmodifiable(bytes);
+    if (takes.length == PhotoboothPage.pickCount) {
+      // 딱 네 장이면 고를 것이 없어 고른 순서 그대로 바로 결과로 간다.
+      setState(() {
+        _takes = takes;
+        _picked = const [0, 1, 2, 3];
+        _sourcesMirror = false;
+      });
+      await _compose(takes, mirror: false);
+      return;
+    }
+    _enterPick(takes, mirror: false);
   }
 
   /// Android file_picker는 고른 사진을 앱 캐시에 복사해 둔다. 읽은 뒤 지운다.
@@ -818,6 +948,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Widget build(BuildContext context) {
     return switch (_stage) {
       _Stage.capture => _captureView(context),
+      _Stage.pick => _pickView(context),
       _Stage.result => _resultView(context),
     };
   }
@@ -1152,7 +1283,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         ),
       CameraIssue.notFound => (
           '카메라를 찾지 못했어요',
-          '이 기기에서 카메라를 찾을 수 없어요. 갖고 있는 사진 4장으로 만들 수 있어요.',
+          '이 기기에서 카메라를 찾을 수 없어요. 갖고 있는 사진 4~8장으로 만들 수 있어요.',
         ),
       CameraIssue.insecure => (
           '이 주소에서는 카메라를 켤 수 없어요',
@@ -1160,7 +1291,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         ),
       CameraIssue.unknown => (
           '카메라를 쓸 수 없어요',
-          '설정에서 카메라를 허용하면 바로 찍을 수 있어요. 갖고 있는 사진 4장으로 만들어도 돼요.',
+          '설정에서 카메라를 허용하면 바로 찍을 수 있어요. 갖고 있는 사진 4~8장으로 만들어도 돼요.',
         ),
     };
     return Padding(
@@ -1201,7 +1332,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         const SizedBox(height: 6),
         BoothPrimaryButton(
           key: const Key('photobooth-pick-photos'),
-          label: '사진 4장 고르기',
+          label: '사진 4~8장 고르기',
           icon: Icons.photo_library_rounded,
           height: 50,
           onPressed: _composing ? null : _pickPhotos,
@@ -1306,6 +1437,353 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  // ── 고르기
+
+  static const _takeThumbWidth = 480;
+  static const _takeViewWidth = 1600;
+
+  ImageProvider _takeThumb(Uint8List b) =>
+      ResizeImage(MemoryImage(b), width: _takeThumbWidth);
+
+  ImageProvider _takeLarge(Uint8List b) =>
+      ResizeImage(MemoryImage(b), width: _takeViewWidth);
+
+  /// 한 장의 바이트로 만드는 모든 이미지 공급자(캐시 정리용). 진행 썸네일은
+  /// Image.memory(cacheWidth: 120), 정지 화면은 원본 크기 MemoryImage다.
+  List<ImageProvider> _takeImageProviders(Uint8List b) => [
+        _takeThumb(b),
+        _takeLarge(b),
+        ResizeImage(MemoryImage(b), width: 120),
+        MemoryImage(b),
+      ];
+
+  /// 찍은 사진을 미리보기와 같은 방향·필터로 보여 준다.
+  Widget _takeImage(ImageProvider image) => _filtered(Transform.flip(
+        flipX: _sourcesMirror,
+        child: Image(image: image, fit: BoxFit.cover, gaplessPlayback: true),
+      ));
+
+  Widget _pickView(BuildContext context) {
+    final wide = isWideBooth(MediaQuery.sizeOf(context));
+    final n = _picked.length;
+    return _boothScaffold(
+      context,
+      LayoutBuilder(builder: (context, c) {
+        final columns = c.maxWidth >= 900 ? 4 : (wide ? 3 : 2);
+        final maxWidth = math.min(c.maxWidth, 1100.0);
+        return Center(
+          child: SizedBox(
+            width: maxWidth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Expanded(
+                        child: Text('잘 나온 네 장을 순서대로 골라요',
+                            style: TextStyle(
+                                color: BoothColors.ink,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                      Text('$n / ${PhotoboothPage.pickCount}',
+                          style: TextStyle(
+                              color: n == PhotoboothPage.pickCount
+                                  ? BoothColors.red
+                                  : BoothColors.ink,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ])),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: _pickedSlots(),
+                ),
+                Expanded(
+                  child: GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: StripLayout.cellAspect,
+                    ),
+                    itemCount: _takes.length,
+                    itemBuilder: (context, i) => _takeTile(i),
+                  ),
+                ),
+                if (_notice != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(_notice!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: BoothColors.redDeep,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ColoredBox(
+                  color: BoothColors.card,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        BoothPrimaryButton(
+                          key: const Key('photobooth-pick-done'),
+                          label: '완성',
+                          icon: Icons.check_rounded,
+                          onPressed:
+                              n == PhotoboothPage.pickCount && !_composing
+                                  ? _finishPick
+                                  : null,
+                        ),
+                        const SizedBox(height: 8),
+                        BoothSecondaryButton(
+                          label: '다시 찍기',
+                          icon: Icons.replay_rounded,
+                          onPressed: _composing ? null : _startCapture,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  /// 고른 순서대로 칸 네 개. 빈 칸은 번호만 보인다.
+  Widget _pickedSlots() {
+    return Row(
+      children: [
+        for (var k = 0; k < PhotoboothPage.pickCount; k++) ...[
+          if (k > 0) const SizedBox(width: 8),
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: StripLayout.cellAspect,
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: BoothColors.line, width: 1.2),
+                ),
+                child: k < _picked.length
+                    ? _takeImage(_takeThumb(_takes[_picked[k]]))
+                    : Center(
+                        child: Text('${k + 1}',
+                            style: const TextStyle(
+                                color: BoothColors.subInk,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700))),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _takeTile(int i) {
+    final order = _picked.indexOf(i);
+    final selected = order >= 0;
+    return Semantics(
+      key: Key('photobooth-take-$i'),
+      button: true,
+      selected: selected,
+      label: '${i + 1}번째 사진',
+      hint: '길게 누르면 크게 봐요',
+      child: GestureDetector(
+        onTap: () => _togglePick(i),
+        onLongPress: () => _openTakeViewer(i),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: EdgeInsets.all(selected ? 3.5 : 1.5),
+          decoration: BoxDecoration(
+            color: selected ? BoothColors.red : BoothColors.line,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(selected ? 11 : 12.5),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _takeImage(_takeThumb(_takes[i])),
+                if (selected)
+                  ColoredBox(color: BoothColors.red.withValues(alpha: 0.12)),
+                if (selected)
+                  Positioned(
+                    left: 6,
+                    top: 6,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: BoothColors.red,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: BoothColors.onRed, width: 2),
+                      ),
+                      child: Text('${order + 1}',
+                          key: const Key('photobooth-take-badge'),
+                          style: const TextStyle(
+                              color: BoothColors.onRed,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                Positioned(
+                  right: 2,
+                  top: 2,
+                  child: Semantics(
+                    button: true,
+                    label: '${i + 1}번째 사진 크게 보기',
+                    excludeSemantics: true,
+                    child: GestureDetector(
+                      key: Key('photobooth-take-zoom-$i'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _openTakeViewer(i),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: const BoxDecoration(
+                            color: Color(0xB3FFFDF8),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.zoom_in_rounded,
+                              size: 20, color: BoothColors.ink),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 크게 보기. 표정을 확인하고 그 자리에서 고르거나 빼고, 옆 사진으로 넘긴다.
+  Future<void> _openTakeViewer(int start) async {
+    var index = start;
+    await showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xCC1E1512),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialog) {
+          final selected = _picked.contains(index);
+          final full = !selected && _picked.length >= PhotoboothPage.pickCount;
+          void go(int d) => setDialog(
+              () => index = (index + d + _takes.length) % _takes.length);
+          return Dialog(
+            key: const Key('photobooth-take-viewer'),
+            backgroundColor: BoothColors.card,
+            insetPadding: const EdgeInsets.all(16),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('${index + 1}번째 사진',
+                              style: const TextStyle(
+                                  color: BoothColors.ink,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800)),
+                        ),
+                        IconButton(
+                          key: const Key('photobooth-viewer-close'),
+                          tooltip: '닫기',
+                          color: BoothColors.ink,
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                        ),
+                      ],
+                    ),
+                    Flexible(
+                      child: Row(
+                        children: [
+                          IconButton(
+                            key: const Key('photobooth-viewer-prev'),
+                            tooltip: '앞 사진',
+                            color: BoothColors.ink,
+                            icon: const Icon(Icons.chevron_left_rounded),
+                            onPressed: () => go(-1),
+                          ),
+                          Expanded(
+                            child: AspectRatio(
+                              aspectRatio: StripLayout.cellAspect,
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: _takeImage(_takeLarge(_takes[index])),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('photobooth-viewer-next'),
+                            tooltip: '다음 사진',
+                            color: BoothColors.ink,
+                            icon: const Icon(Icons.chevron_right_rounded),
+                            onPressed: () => go(1),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (selected)
+                      BoothSecondaryButton(
+                        label: '고른 사진에서 빼기',
+                        icon: Icons.remove_circle_outline_rounded,
+                        onPressed: () {
+                          _togglePick(index);
+                          Navigator.of(dialogContext).pop();
+                        },
+                      )
+                    else
+                      BoothPrimaryButton(
+                        label: full ? '네 장을 다 골랐어요' : '이 사진 고르기',
+                        icon: Icons.check_rounded,
+                        height: 50,
+                        onPressed: full
+                            ? null
+                            : () {
+                                _togglePick(index);
+                                Navigator.of(dialogContext).pop();
+                              },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1798,6 +2276,17 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         const SizedBox(height: 8),
         Row(
           children: [
+            if (_takes.length > PhotoboothPage.pickCount) ...[
+              Expanded(
+                child: BoothSecondaryButton(
+                  key: const Key('photobooth-repick'),
+                  label: '사진 다시 고르기',
+                  icon: Icons.grid_view_rounded,
+                  onPressed: _repick,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: BoothSecondaryButton(
                 label: '다시 찍기',
