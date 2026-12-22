@@ -39,7 +39,7 @@ gateway-service:
   image:
     name: gateway-service
     # 2026-11-06 카카오·네이버·구글 소셜 로그인
-    tag: "sha-94abf8f3ae266be62c8914ea119166be44950d87"
+    tag: "sha-b17de5ce80c82290cacc179522f2695f08ff705d"
   service:
     port: 8000
     type: ClusterIP
@@ -61,7 +61,7 @@ chat-service:
   image:
     name: chat-service
     # 2026-11-09 위키 던전 HP 배틀 + 도감 복습
-    tag: "sha-94abf8f3ae266be62c8914ea119166be44950d87"
+    tag: "sha-b17de5ce80c82290cacc179522f2695f08ff705d"
   service:
     port: 8080
     type: ClusterIP
@@ -84,7 +84,7 @@ frontend:
   image:
     name: frontend
     # 2026-11-09 던전 중간 나가기 + 복습 종료 처리
-    tag: "sha-9a9f8a27e72e45ef5c57e25230fdadd13b565f0c"
+    tag: "sha-b17de5ce80c82290cacc179522f2695f08ff705d"
   service:
     port: 80
     type: ClusterIP
