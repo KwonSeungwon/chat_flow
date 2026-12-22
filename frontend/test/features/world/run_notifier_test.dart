@@ -130,6 +130,7 @@ void main() {
     expect(n.state.encounter!.seq, 2);
     expect(n.state.selectedIndex, isNull);
     expect(n.state.result, isNull);
+    expect(n.state.notice, '문제가 바뀌었어요. 다시 골라 주세요.');
   });
 
   test('GAME_UNAVAILABLE on answer → notice, can answer again', () async {

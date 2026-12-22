@@ -240,7 +240,7 @@ class RunNotifier extends StateNotifier<RunState> {
       } else if (e.code == GameApiException.seqMismatch && !retried) {
         // 서버가 다른 문제를 기다린다. 그 문제를 다시 받아 보여 준다.
         if (await _loadNext()) {
-          state = state.copyWith(notice: () => '문제가 바뀌었다. 다시 골라 줘.');
+          state = state.copyWith(notice: () => '문제가 바뀌었어요. 다시 골라 주세요.');
         }
       } else {
         state = state.copyWith(
