@@ -574,10 +574,13 @@ PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
       cy = fy + fh * 1.05;
       rotation = -0.15;
     case StickerKind.myImage:
-      // 얼굴 옆 칸 여백이 넓은 쪽에 얼굴만 한 크기로 같이 서 있게.
+      // 얼굴만 한 크기로 얼굴 바깥쪽 옆에 같이 서 있게(둘이 나란히 서면 가운데서 겹치지 않게).
+      // 바깥 여백이 모자라 칸 밖으로 많이 잘리면 안쪽에 놓는다.
       w = fw * 0.9;
-      final room = fx > 1 - (fx + fw) ? -1 : 1;
-      cx = room > 0 ? fx + fw + w * 0.55 : fx - w * 0.55;
+      final outerLeft = fx + fw / 2 < 0.5;
+      final outerRoom = outerLeft ? fx : 1 - (fx + fw);
+      final left = outerRoom >= w * 0.6 ? outerLeft : !outerLeft;
+      cx = left ? fx - w * 0.55 : fx + fw + w * 0.55;
       cy = fy + fh * 0.55;
   }
   return PlacedSticker(

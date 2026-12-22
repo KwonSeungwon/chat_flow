@@ -246,15 +246,19 @@ void main() {
           reason: '스티커는 필터를 먹지 않는다');
     });
 
-    test('얼굴에 맞추면 얼굴 옆 넓은 쪽에 얼굴만 한 크기로 놓는다', () {
-      const left = Rect.fromLTWH(0.15, 0.3, 0.25, 0.4);
+    test('얼굴에 맞추면 얼굴 바깥쪽 옆에 얼굴만 한 크기로 놓는다(둘이 나란히 서도 가운데서 겹치지 않게)', () {
+      const left = Rect.fromLTWH(0.2, 0.3, 0.2, 0.4);
+      const right = Rect.fromLTWH(0.6, 0.3, 0.2, 0.4);
       final a = placeOnFace(StickerKind.myImage, 2, left, id: 1, image: mine);
-      expect(a.image, same(mine));
-      expect(a.center.dx, greaterThan(left.right));
-      expect(a.width, inInclusiveRange(left.width * 0.6, left.width * 1.2));
-      const right = Rect.fromLTWH(0.6, 0.3, 0.25, 0.4);
       final b = placeOnFace(StickerKind.myImage, 2, right, id: 2, image: mine);
-      expect(b.center.dx, lessThan(right.left));
+      expect(a.image, same(mine));
+      expect(a.center.dx, lessThan(left.left), reason: '왼쪽 사람은 왼쪽 바깥');
+      expect(b.center.dx, greaterThan(right.right), reason: '오른쪽 사람은 오른쪽 바깥');
+      expect(a.width, inInclusiveRange(left.width * 0.6, left.width * 1.2));
+      // 칸 가장자리에 붙은 얼굴은 바깥 여백이 모자라 안쪽에 놓는다.
+      const edge = Rect.fromLTWH(0.02, 0.3, 0.25, 0.4);
+      final c = placeOnFace(StickerKind.myImage, 2, edge, id: 3, image: mine);
+      expect(c.center.dx, greaterThan(edge.right));
     });
 
     test('같은 이미지를 쓴 스티커끼리만 같다고 본다', () async {
