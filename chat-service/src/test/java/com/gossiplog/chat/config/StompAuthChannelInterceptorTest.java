@@ -451,6 +451,39 @@ class StompAuthChannelInterceptorTest {
         }
 
         @Test
+        @DisplayName("SEND over the per-session burst is dropped; another session has its own budget")
+        void sendFlood_droppedAfterBurst_perSession() {
+            Map<String, Object> flooder = new HashMap<>(Map.of("userId", USER_ID));
+            for (int i = 0; i < StompAuthChannelInterceptor.SEND_BURST; i++) {
+                assertThat(interceptor.preSend(buildSend(flooder), channel)).as("frame " + i).isNotNull();
+            }
+            assertThat(interceptor.preSend(buildSend(flooder), channel)).isNull();
+
+            Map<String, Object> other = new HashMap<>(Map.of("userId", "user-999"));
+            assertThat(interceptor.preSend(buildSend(other), channel)).isNotNull();
+        }
+
+        @Test
+        @DisplayName("SEND budget refills over time")
+        void sendBucket_refills() {
+            var bucket = new StompAuthChannelInterceptor.SendBucket(0L);
+            for (int i = 0; i < StompAuthChannelInterceptor.SEND_BURST; i++) {
+                assertThat(bucket.tryAcquire(0L)).isTrue();
+            }
+            assertThat(bucket.tryAcquire(0L)).isFalse();
+            long oneTokenLater = 1_000_000_000L / StompAuthChannelInterceptor.SEND_PER_SECOND;
+            assertThat(bucket.tryAcquire(oneTokenLater)).isTrue();
+            assertThat(bucket.tryAcquire(oneTokenLater)).isFalse();
+        }
+
+        private Message<?> buildSend(Map<String, Object> sessionAttrs) {
+            StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SEND);
+            accessor.setDestination("/app/chat.typing");
+            accessor.setSessionAttributes(sessionAttrs);
+            return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+        }
+
+        @Test
         @DisplayName("SUBSCRIBE with null session attributes rejects room topic")
         void nullSessionAttributes_rejectsRoomTopic() {
             StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);

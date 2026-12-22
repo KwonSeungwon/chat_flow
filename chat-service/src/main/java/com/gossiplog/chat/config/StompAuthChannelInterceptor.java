@@ -140,6 +140,16 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
         return claims;
     }
 
+    /**
+     * SEND 프레임 한도(세션당 토큰 버킷). gateway는 WebSocket 라우트에 레이트 리밋을 걸지 않으므로
+     * 연결 하나로 메시지를 쏟아붓는 것은 여기서 막는다. 정상 클라이언트는 타이핑(500ms 디바운스, 초당 2회 이하),
+     * 직접 보내는 메시지, 받은 메시지마다 보내는 읽음 표시 정도라 초당 10회·버스트 30이면 닿지 않는다.
+     * 세션 속성에 두어 세션이 끝나면 같이 사라진다. 세션 수는 frontend nginx의 IP당 연결 수 제한이 묶는다.
+     */
+    static final int SEND_PER_SECOND = 10;
+    static final int SEND_BURST = 30;
+    private static final String SEND_BUCKET_ATTR = "stompSendBucket";
+
     /** SEND: only application destinations; broker destinations are client-unpublishable. */
     private Message<?> handleSend(Message<?> message, StompHeaderAccessor accessor) {
         String destination = accessor.getDestination();
@@ -147,7 +157,49 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             log.warn("STOMP SEND rejected: destination={} session={}", destination, accessor.getSessionId());
             return null;
         }
+        Map<String, Object> attrs = accessor.getSessionAttributes();
+        if (attrs != null) {
+            SendBucket bucket = (SendBucket) attrs.computeIfAbsent(
+                    SEND_BUCKET_ATTR, k -> new SendBucket(System.nanoTime()));
+            if (!bucket.tryAcquire(System.nanoTime())) {
+                if (bucket.markWarned()) {
+                    log.warn("STOMP SEND rate limit exceeded, dropping frames: user={} session={}",
+                            attrs.get("userId"), accessor.getSessionId());
+                }
+                return null;
+            }
+        }
         return message;
+    }
+
+    /** 초당 {@link #SEND_PER_SECOND}개씩 채워지고 {@link #SEND_BURST}개까지 쌓이는 토큰 버킷. */
+    static final class SendBucket {
+        private static final double NANOS_PER_TOKEN = 1_000_000_000.0 / SEND_PER_SECOND;
+        private double tokens = SEND_BURST;
+        private long lastNanos;
+        private boolean warned;
+
+        SendBucket(long nowNanos) {
+            this.lastNanos = nowNanos;
+        }
+
+        synchronized boolean tryAcquire(long nowNanos) {
+            tokens = Math.min(SEND_BURST, tokens + (nowNanos - lastNanos) / NANOS_PER_TOKEN);
+            lastNanos = nowNanos;
+            if (tokens >= 1) {
+                tokens -= 1;
+                warned = false;
+                return true;
+            }
+            return false;
+        }
+
+        /** 초과 구간마다 경고 로그를 한 번만 남긴다(폭주가 로그 폭주로 번지지 않게). */
+        synchronized boolean markWarned() {
+            boolean first = !warned;
+            warned = true;
+            return first;
+        }
     }
 
     /**
