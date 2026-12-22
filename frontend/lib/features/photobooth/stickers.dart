@@ -24,7 +24,10 @@ enum StickerKind {
   santaHat('산타 모자', 0.95),
   antlers('사슴뿔', 0.62),
   ribbon('리본', 0.66),
-  star('별', 1.0);
+  star('별', 1.0),
+  snowman('눈사람', 1.4),
+  heart('하트', 0.9),
+  gift('선물상자', 1.0);
 
   const StickerKind(this.label, this.aspect);
 
@@ -142,6 +145,12 @@ void paintSticker(Canvas canvas, StickerKind kind, Rect box) {
       _ribbon(canvas);
     case StickerKind.star:
       _star(canvas);
+    case StickerKind.snowman:
+      _snowmanSticker(canvas);
+    case StickerKind.heart:
+      _heartSticker(canvas);
+    case StickerKind.gift:
+      _giftSticker(canvas);
   }
   canvas.restore();
 }
@@ -357,6 +366,132 @@ void _star(Canvas canvas) {
   }
 }
 
+/// 작은 눈사람(폭 1, 높이 1.4). 당근 코와 빨간 목도리.
+void _snowmanSticker(Canvas canvas) {
+  final edge = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.025
+    ..color = const Color(0xFF9FB8D0);
+  for (final (c, r) in const [
+    (Offset(0.5, 1.06), 0.32),
+    (Offset(0.5, 0.6), 0.24),
+  ]) {
+    canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..shader = ui.Gradient.radial(c.translate(-r * 0.3, -r * 0.35),
+              r * 1.4, const [Color(0xFFFFFFFF), _snowShade]));
+    canvas.drawCircle(c, r, edge);
+  }
+  const coal = Color(0xFF262A33);
+  for (final p in const [Offset(0.42, 0.54), Offset(0.58, 0.54)]) {
+    canvas.drawCircle(p, 0.032, Paint()..color = coal);
+  }
+  for (var i = 0; i < 4; i++) {
+    final a = math.pi * (0.3 + i * 0.13);
+    canvas.drawCircle(
+        Offset(0.5 + math.cos(a) * 0.1, 0.62 + math.sin(a) * 0.08),
+        0.016,
+        Paint()..color = coal);
+  }
+  canvas.drawPath(
+      Path()
+        ..moveTo(0.5, 0.58)
+        ..lineTo(0.72, 0.62)
+        ..lineTo(0.5, 0.64)
+        ..close(),
+      Paint()..color = const Color(0xFFF28C28));
+  for (final y in const [0.98, 1.12]) {
+    canvas.drawCircle(Offset(0.5, y), 0.03, Paint()..color = coal);
+  }
+  final scarf = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(0.24, 0.78, 0.52, 0.1), const Radius.circular(0.05));
+  canvas.drawRRect(scarf, Paint()..color = _red);
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(0.56, 0.82, 0.1, 0.22),
+          const Radius.circular(0.03)),
+      Paint()..color = _redDeep);
+  // 털모자
+  canvas.drawArc(const Rect.fromLTWH(0.3, 0.3, 0.4, 0.3), math.pi, math.pi,
+      true, Paint()..color = const Color(0xFF2F7D55));
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(0.27, 0.42, 0.46, 0.08),
+          const Radius.circular(0.04)),
+      Paint()..color = _snow);
+  canvas.drawCircle(const Offset(0.5, 0.27), 0.055, Paint()..color = _red);
+}
+
+/// 하트(폭 1, 높이 0.9). 흰 테두리라 어느 사진 위에서도 보인다.
+void _heartSticker(Canvas canvas) {
+  final path = Path()
+    ..moveTo(0.5, 0.86)
+    ..cubicTo(0.2, 0.66, 0.04, 0.46, 0.04, 0.3)
+    ..cubicTo(0.04, 0.13, 0.17, 0.04, 0.3, 0.04)
+    ..cubicTo(0.4, 0.04, 0.47, 0.1, 0.5, 0.18)
+    ..cubicTo(0.53, 0.1, 0.6, 0.04, 0.7, 0.04)
+    ..cubicTo(0.83, 0.04, 0.96, 0.13, 0.96, 0.3)
+    ..cubicTo(0.96, 0.46, 0.8, 0.66, 0.5, 0.86)
+    ..close();
+  canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.06
+        ..strokeJoin = StrokeJoin.round
+        ..color = _snow);
+  canvas.drawPath(
+      path,
+      Paint()
+        ..shader = ui.Gradient.radial(
+            const Offset(0.35, 0.3),
+            0.7,
+            const [Color(0xFFFF7A90), Color(0xFFE23E5C), Color(0xFFB01E3E)],
+            const [0, 0.55, 1]));
+  canvas.drawOval(const Rect.fromLTWH(0.2, 0.16, 0.18, 0.1),
+      Paint()..color = const Color(0xB3FFFFFF));
+}
+
+/// 선물상자(폭 1, 높이 1). 초록 상자에 금색 리본.
+void _giftSticker(Canvas canvas) {
+  const box = Color(0xFF2F7D55);
+  const boxDeep = Color(0xFF1F5A3C);
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(0.1, 0.42, 0.8, 0.54),
+          const Radius.circular(0.04)),
+      Paint()
+        ..shader = ui.Gradient.linear(const Offset(0, 0.42),
+            const Offset(0, 0.96), const [box, boxDeep]));
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(0.04, 0.3, 0.92, 0.16),
+          const Radius.circular(0.04)),
+      Paint()..color = const Color(0xFF3C9A5F));
+  final ribbon = Paint()
+    ..shader = ui.Gradient.linear(const Offset(0.4, 0), const Offset(0.6, 0),
+        const [_goldDeep, _gold, _goldDeep], const [0, 0.5, 1]);
+  canvas.drawRect(const Rect.fromLTWH(0.42, 0.3, 0.16, 0.66), ribbon);
+  canvas.drawRect(const Rect.fromLTWH(0.1, 0.6, 0.8, 0.1),
+      Paint()..color = _gold.withValues(alpha: 0.9));
+  for (final side in const [-1.0, 1.0]) {
+    canvas.drawPath(
+        Path()
+          ..moveTo(0.5, 0.3)
+          ..cubicTo(0.5 + side * 0.1, 0.06, 0.5 + side * 0.36, 0.08,
+              0.5 + side * 0.3, 0.24)
+          ..cubicTo(0.5 + side * 0.26, 0.32, 0.5 + side * 0.1, 0.32, 0.5, 0.3)
+          ..close(),
+        Paint()..color = _gold);
+  }
+  canvas.drawCircle(const Offset(0.5, 0.29), 0.05, Paint()..color = _goldDeep);
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(0.1, 0.42, 0.8, 0.54),
+          const Radius.circular(0.04)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.025
+        ..color = const Color(0xCCFFFFFF));
+}
+
 /// 칸 정규 좌표의 얼굴([face])에 맞춰 스티커를 놓는다. 칸이 4:3이라 계산은 칸 폭 단위로 한다.
 PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
     {required int id}) {
@@ -388,6 +523,23 @@ PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
       w = fw * 0.5;
       cx = fx + fw / 2;
       cy = fy - fw * 0.35;
+    case StickerKind.heart:
+      // 볼
+      w = fw * 0.3;
+      cx = fx + fw * 0.8;
+      cy = fy + fh * 0.66;
+      rotation = 0.25;
+    case StickerKind.snowman:
+      // 얼굴 오른쪽 옆에 서 있게.
+      w = fw * 0.55;
+      cx = fx + fw + w * 0.6;
+      cy = fy + fh * 0.7;
+    case StickerKind.gift:
+      // 얼굴 왼쪽 아래, 안고 있는 듯이.
+      w = fw * 0.6;
+      cx = fx - w * 0.45;
+      cy = fy + fh * 1.05;
+      rotation = -0.15;
   }
   return PlacedSticker(
     id: id,

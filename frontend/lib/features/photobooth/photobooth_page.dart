@@ -437,6 +437,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     StickerKind.antlers: 0.5,
     StickerKind.ribbon: 0.24,
     StickerKind.star: 0.2,
+    StickerKind.snowman: 0.2,
+    StickerKind.heart: 0.16,
+    StickerKind.gift: 0.2,
   };
 
   /// 스티커를 바꾼 뒤 손을 떼면 잠깐 기다렸다가 저장본에 넣는다.

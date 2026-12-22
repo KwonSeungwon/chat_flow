@@ -47,9 +47,32 @@ void main() {
   final date = DateTime(2026, 12, 25);
   const gray = Color(0xFF8A9099);
 
-  test('크리스마스 스티커 다섯 가지', () {
+  test('크리스마스 스티커 여덟 가지(배경지 테마에 맞춘 눈사람·하트·선물상자 포함)', () {
     expect(StickerKind.values.map((k) => k.label),
-        ['루돌프 코', '산타 모자', '사슴뿔', '리본', '별']);
+        ['루돌프 코', '산타 모자', '사슴뿔', '리본', '별', '눈사람', '하트', '선물상자']);
+  });
+
+  test('새 스티커도 그린 자리에 색이 들어간다', () async {
+    final s = await _solid(gray);
+    for (final k in [
+      StickerKind.snowman,
+      StickerKind.heart,
+      StickerKind.gift
+    ]) {
+      final px = await _decode(
+          await composeStrip([s, s, s, s], XmasFrame.snowNight, date,
+              stickers: [
+                PlacedSticker(
+                    id: 1,
+                    kind: k,
+                    cell: 1,
+                    center: const Offset(0.5, 0.5),
+                    width: 0.4)
+              ]));
+      final v = px.at(_inCell(1, 0.5, 0.5));
+      final far = px.at(_inCell(1, 0.08, 0.1));
+      expect(v, isNot(far), reason: '${k.name}: 가운데가 회색 바탕과 달라야 한다');
+    }
   });
 
   test('PlacedSticker는 크기와 위치를 칸 안 범위로 묶는다', () {
@@ -171,6 +194,19 @@ void main() {
       }
       final star = placeOnFace(StickerKind.star, 0, face, id: 1);
       expect(star.center.dy, lessThan(face.top));
+    });
+
+    test('하트는 볼, 눈사람·선물상자는 얼굴 옆에 얼굴보다 작게', () {
+      final h = placeOnFace(StickerKind.heart, 0, face, id: 1);
+      expect(h.center.dy, inExclusiveRange(face.center.dy, face.bottom));
+      expect(h.width, lessThan(face.width * 0.5));
+      for (final k in [StickerKind.snowman, StickerKind.gift]) {
+        final s = placeOnFace(k, 0, face, id: 1);
+        expect(s.center.dx,
+            isNot(inInclusiveRange(face.left + 0.02, face.right - 0.02)),
+            reason: '${k.name}: 얼굴을 가리지 않게 옆에');
+        expect(s.width, lessThan(face.width * 1.2), reason: k.name);
+      }
     });
 
     test('리본은 머리 옆 위', () {
