@@ -7,13 +7,15 @@ import 'package:flutter/material.dart';
 import 'stickers.dart';
 import 'strip_composer.dart';
 
-/// 스트립의 [region](1200x3600 좌표, 스트립 전체나 칸 하나)을 상자에 꽉 채워 보여 주고
+/// 출력 캔버스([format] 크기)의 [region](캔버스 전체나 칸 하나)을 상자에 꽉 채워 보여 주고
 /// 그 위에서 스티커를 고르고 옮긴다. 바탕은 스티커 없는 합성본([base])이고, 스티커는 저장본과
 /// 같은 페인터로 그려 손가락을 따라 바로 움직인다. 상자는 [region]과 같은 비율이어야 한다.
+/// 두 줄 형식이면 두 장 모두에 그리고, 손으로는 첫 장에서 꾸민다.
 class StickerCanvas extends StatefulWidget {
   const StickerCanvas({
     super.key,
     required this.base,
+    required this.format,
     required this.region,
     required this.stickers,
     required this.selectedId,
@@ -26,10 +28,8 @@ class StickerCanvas extends StatefulWidget {
     required this.onDelete,
   });
 
-  static const fullStrip =
-      Rect.fromLTWH(0, 0, StripLayout.width, StripLayout.height);
-
   final Uint8List base;
+  final StripFormat format;
   final Rect region;
   final List<PlacedSticker> stickers;
   final int? selectedId;
@@ -59,6 +59,8 @@ class _StickerCanvasState extends State<StickerCanvas> {
 
   Offset _toStrip(Offset local, double k) => widget.region.topLeft + local / k;
 
+  Rect _cell(int i) => widget.format.cellRect(i);
+
   Offset _toLocal(Offset strip, double k) =>
       (strip - widget.region.topLeft) * k;
 
@@ -69,15 +71,14 @@ class _StickerCanvasState extends State<StickerCanvas> {
     return null;
   }
 
-  bool _visible(PlacedSticker s) =>
-      widget.region.overlaps(StripLayout.cells[s.cell]);
+  bool _visible(PlacedSticker s) => widget.region.overlaps(_cell(s.cell));
 
   /// 손가락 아래 맨 위 스티커. 작은 스티커도 누르기 쉽게 최소 44px 상자로 본다.
   PlacedSticker? _hit(Offset local, double k) {
     final p = _toStrip(local, k);
     for (final s in widget.stickers.reversed) {
       if (!_visible(s)) continue;
-      final cell = StripLayout.cells[s.cell];
+      final cell = _cell(s.cell);
       final c = s.centerIn(cell);
       final size = s.sizeIn(cell);
       final d = _rotate(p - c, -s.rotation);
@@ -91,7 +92,7 @@ class _StickerCanvasState extends State<StickerCanvas> {
   int? _cellAt(Offset local, double k) {
     final p = _toStrip(local, k);
     for (var i = 0; i < StripLayout.cells.length; i++) {
-      if (StripLayout.cells[i].contains(p)) return i;
+      if (_cell(i).contains(p)) return i;
     }
     return null;
   }
@@ -127,7 +128,7 @@ class _StickerCanvasState extends State<StickerCanvas> {
   void _onScaleUpdate(ScaleUpdateDetails d, double k) {
     final start = _start;
     if (start == null) return;
-    final cell = StripLayout.cells[start.cell];
+    final cell = _cell(start.cell);
     final delta = (d.localFocalPoint - _startFocal) / k;
     widget.onChanged(start
         .moveBy(Offset(delta.dx / cell.width, delta.dy / cell.height))
@@ -143,7 +144,7 @@ class _StickerCanvasState extends State<StickerCanvas> {
   }
 
   Offset _centerLocal(PlacedSticker s, double k) =>
-      _toLocal(s.centerIn(StripLayout.cells[s.cell]), k);
+      _toLocal(s.centerIn(_cell(s.cell)), k);
 
   void _onHandleStart(DragStartDetails d, double k, Offset handleCenter) {
     final s = _selected;
@@ -186,8 +187,8 @@ class _StickerCanvasState extends State<StickerCanvas> {
           Positioned(
             left: -region.left * k,
             top: -region.top * k,
-            width: StripLayout.width * k,
-            height: StripLayout.height * k,
+            width: widget.format.size.width * k,
+            height: widget.format.size.height * k,
             child: Image.memory(widget.base,
                 fit: BoxFit.fill, gaplessPlayback: true),
           ),
@@ -204,6 +205,7 @@ class _StickerCanvasState extends State<StickerCanvas> {
                 child: CustomPaint(
                   painter: _StickerPainter(
                     stickers: widget.stickers,
+                    format: widget.format,
                     region: region,
                     k: k,
                     selected: selected,
@@ -258,7 +260,7 @@ class _StickerCanvasState extends State<StickerCanvas> {
 
   /// 고른 스티커 상자의 왼쪽 위(지우기)와 오른쪽 아래(손잡이) 꼭짓점, 상자 좌표.
   (Offset, Offset) _cornersLocal(PlacedSticker s, double k) {
-    final cell = StripLayout.cells[s.cell];
+    final cell = _cell(s.cell);
     final c = s.centerIn(cell);
     final size = s.sizeIn(cell);
     // 작은 스티커도 지우기·손잡이 버튼이 겹치지 않게 상자를 화면에서 최소 52px로 본다.
@@ -317,6 +319,7 @@ class _CornerButton extends StatelessWidget {
 class _StickerPainter extends CustomPainter {
   _StickerPainter({
     required this.stickers,
+    required this.format,
     required this.region,
     required this.k,
     required this.selected,
@@ -325,6 +328,7 @@ class _StickerPainter extends CustomPainter {
   });
 
   final List<PlacedSticker> stickers;
+  final StripFormat format;
   final Rect region;
   final double k;
   final PlacedSticker? selected;
@@ -336,29 +340,33 @@ class _StickerPainter extends CustomPainter {
     canvas.save();
     canvas.scale(k);
     canvas.translate(-region.left, -region.top);
-    for (var i = 0; i < StripLayout.cells.length; i++) {
-      final cell = StripLayout.cells[i];
-      if (!region.overlaps(cell)) continue;
-      final rrect = RRect.fromRectAndRadius(
-          cell, const Radius.circular(StripLayout.cellRadius));
-      if (i == targetCell && region != StripLayout.cells[i]) {
-        canvas.drawRRect(
-            rrect.deflate(3 / k),
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.5 / k
-              ..color = accent.withValues(alpha: 0.7));
+    final papers = format.papers;
+    for (var p = 0; p < papers.length; p++) {
+      final place = papers[p];
+      for (var i = 0; i < StripLayout.cells.length; i++) {
+        final cell = place.map(StripLayout.cells[i]);
+        if (!region.overlaps(cell)) continue;
+        final rrect = RRect.fromRectAndRadius(
+            cell, Radius.circular(StripLayout.cellRadius * place.scale));
+        if (p == 0 && i == targetCell && region != cell) {
+          canvas.drawRRect(
+              rrect.deflate(3 / k),
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2.5 / k
+                ..color = accent.withValues(alpha: 0.7));
+        }
+        canvas.save();
+        canvas.clipRRect(rrect);
+        for (final s in stickers) {
+          if (s.cell == i) paintPlacedSticker(canvas, s, cell);
+        }
+        canvas.restore();
       }
-      canvas.save();
-      canvas.clipRRect(rrect);
-      for (final s in stickers) {
-        if (s.cell == i) paintPlacedSticker(canvas, s, cell);
-      }
-      canvas.restore();
     }
     final s = selected;
     if (s != null) {
-      final cell = StripLayout.cells[s.cell];
+      final cell = format.cellRect(s.cell);
       final c = s.centerIn(cell);
       final sz = s.sizeIn(cell);
       canvas.save();
@@ -388,6 +396,7 @@ class _StickerPainter extends CustomPainter {
   @override
   bool shouldRepaint(_StickerPainter old) =>
       old.stickers != stickers ||
+      old.format != format ||
       old.region != region ||
       old.k != k ||
       old.selected != selected ||

@@ -194,14 +194,8 @@ Future<Uint8List> composeStripFromBytes(
       images.add((await codec.getNextFrame()).image);
       codec.dispose();
     }
-    return await composeStrip(images, style.frame, date,
-        mirror: mirror,
-        fontFamily: await _stripFont(),
-        caption: style.caption,
-        filter: style.filter,
-        snowSeed: style.snowSeed,
-        stickers: style.stickers,
-        backdrop: style.backdrop);
+    return await composeStrip(images, style, date,
+        mirror: mirror, fontFamily: await _stripFont());
   } finally {
     for (final i in images) {
       i.dispose();

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gossiplog/features/photobooth/knit_patterns.dart';
 import 'package:gossiplog/features/photobooth/photo_filter.dart';
 import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
@@ -36,9 +37,9 @@ Future<_Px> _decode(Uint8List png) async {
 
 bool _isNoseRed(List<int> p) => p[0] > 150 && p[1] < 90 && p[2] < 110;
 
-/// 칸 정규 좌표(0..1)를 1200x3600 픽셀로.
+/// 칸 정규 좌표(0..1)를 한 줄 형식(1200x3600) 픽셀로.
 Offset _inCell(int cell, double nx, double ny) {
-  final c = StripLayout.cells[cell];
+  final c = StripFormat.strip.cellRect(cell);
   return Offset(c.left + nx * c.width, c.top + ny * c.height);
 }
 
@@ -48,17 +49,8 @@ void main() {
   const gray = Color(0xFF8A9099);
 
   test('크리스마스 스티커 여덟 가지(배경지 테마에 맞춘 눈사람·하트·선물상자 포함) + 내 이미지', () {
-    expect(StickerKind.values.map((k) => k.label), [
-      '루돌프 코',
-      '산타 모자',
-      '사슴뿔',
-      '리본',
-      '별',
-      '눈사람',
-      '하트',
-      '선물상자',
-      '내 이미지'
-    ]);
+    expect(StickerKind.values.map((k) => k.label),
+        ['루돌프 코', '산타 모자', '사슴뿔', '리본', '별', '눈사람', '하트', '선물상자', '내 이미지']);
     expect(StickerKind.presets, hasLength(8));
     expect(StickerKind.presets, isNot(contains(StickerKind.myImage)));
   });
@@ -70,16 +62,17 @@ void main() {
       StickerKind.heart,
       StickerKind.gift
     ]) {
-      final px = await _decode(
-          await composeStrip([s, s, s, s], XmasFrame.snowNight, date,
-              stickers: [
-                PlacedSticker(
-                    id: 1,
-                    kind: k,
-                    cell: 1,
-                    center: const Offset(0.5, 0.5),
-                    width: 0.4)
-              ]));
+      final px = await _decode(await composeStrip(
+          [s, s, s, s],
+          StripStyle(format: StripFormat.strip, stickers: [
+            PlacedSticker(
+                id: 1,
+                kind: k,
+                cell: 1,
+                center: const Offset(0.5, 0.5),
+                width: 0.4)
+          ]),
+          date));
       final v = px.at(_inCell(1, 0.5, 0.5));
       final far = px.at(_inCell(1, 0.08, 0.1));
       expect(v, isNot(far), reason: '${k.name}: 가운데가 회색 바탕과 달라야 한다');
@@ -110,9 +103,8 @@ void main() {
         width: 0.2);
 
     test('스티커 자리에 스티커 색이 들어가고, 다른 칸에는 없다', () async {
-      final px = await _decode(await composeStrip(
-          shots, XmasFrame.snowNight, date,
-          stickers: const [nose]));
+      final px = await _decode(await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, stickers: [nose]), date));
       expect(_isNoseRed(px.at(_inCell(2, 0.3, 0.6))), isTrue);
       expect(_isNoseRed(px.at(_inCell(1, 0.3, 0.6))), isFalse);
       expect(_isNoseRed(px.at(_inCell(2, 0.7, 0.6))), isFalse);
@@ -120,50 +112,46 @@ void main() {
 
     test('프레임·필터를 바꿔 다시 합성해도 같은 칸 위치에 그대로 있다', () async {
       final px = await _decode(await composeStrip(
-          shots, XmasFrame.snowWhite, date,
-          filter: PhotoFilter.mono, snowSeed: 9, stickers: const [nose]));
+          shots,
+          const StripStyle(
+              pattern: BoothPattern.dots,
+              format: StripFormat.strip,
+              filter: PhotoFilter.mono,
+              snowSeed: 9,
+              stickers: [nose]),
+          date));
       expect(_isNoseRed(px.at(_inCell(2, 0.3, 0.6))), isTrue,
           reason: '스티커는 필터를 먹지 않는다');
     });
 
     test('사진을 좌우로 뒤집어 합성해도 스티커는 화면에 보이는 자리 그대로', () async {
-      final px = await _decode(await composeStrip(
-          shots, XmasFrame.snowNight, date,
-          mirror: true, stickers: const [nose]));
+      final px = await _decode(await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, stickers: [nose]), date,
+          mirror: true));
       expect(_isNoseRed(px.at(_inCell(2, 0.3, 0.6))), isTrue);
       expect(_isNoseRed(px.at(_inCell(2, 0.7, 0.6))), isFalse);
     });
 
-    test('스티커는 칸 위 장식(호랑가시)보다 위에 그린다(화면 오버레이와 같은 순서)', () async {
-      final c = StripLayout.cells[0];
-      final s = PlacedSticker(
+    test('스티커는 칸 안쪽 그늘·테두리보다 위에 그린다(화면 오버레이와 같은 순서)', () async {
+      // 칸 위쪽 26px에는 종이에 끼운 듯한 그늘이 깔린다. 그 띠에 걸친 스티커가 어두워지면 안 된다.
+      final c = StripFormat.strip.cellRect(0);
+      PlacedSticker at(double y) => PlacedSticker(
           id: 3,
           kind: StickerKind.rudolphNose,
           cell: 0,
-          center: Offset(40 / c.width, 40 / c.height),
+          center: Offset(0.5, y / c.height),
           width: 0.15);
-      // 산타 레드는 1컷 왼쪽 위 모서리에 호랑가시를 얹는다. 칸 안에서 잎이 보이는 점을 찾는다.
-      final plain =
-          await _decode(await composeStrip(shots, XmasFrame.santaRed, date));
-      final rrect = RRect.fromRectAndRadius(
-          c, const Radius.circular(StripLayout.cellRadius));
-      Offset? leaf;
-      for (var y = 10.0; y < 70 && leaf == null; y++) {
-        for (var x = 10.0; x < 70; x++) {
-          final p = Offset(c.left + x, c.top + y);
-          final v = plain.at(p);
-          if (rrect.deflate(6).contains(p) && v[1] > v[0] + 30) {
-            leaf = p;
-            break;
-          }
-        }
+      final top = await _decode(await composeStrip(shots,
+          StripStyle(format: StripFormat.strip, stickers: [at(20)]), date));
+      final mid = await _decode(await composeStrip(shots,
+          StripStyle(format: StripFormat.strip, stickers: [at(300)]), date));
+      final inShade = top.at(Offset(c.center.dx, c.top + 8));
+      final open = mid.at(Offset(c.center.dx, c.top + 288));
+      expect(_isNoseRed(inShade), isTrue, reason: '$inShade');
+      for (var k = 0; k < 3; k++) {
+        expect((inShade[k] - open[k]).abs(), lessThan(6),
+            reason: '그늘 띠 안에서도 같은 코 색: $inShade vs $open');
       }
-      expect(leaf, isNotNull, reason: '칸 안에 호랑가시 잎이 있어야 이 테스트가 의미 있다');
-      final px = await _decode(
-          await composeStrip(shots, XmasFrame.santaRed, date, stickers: [s]));
-      final got = px.at(leaf!);
-      expect(got[1], lessThanOrEqualTo(got[0]),
-          reason: '잎($leaf)의 초록이 아니라 루돌프 코가 보여야 한다: $got');
     });
 
     test('칸 가장자리에 걸친 스티커는 칸 밖으로 넘치지 않는다', () async {
@@ -173,12 +161,13 @@ void main() {
           cell: 0,
           center: Offset(0.5, 1),
           width: 0.4);
-      final px = await _decode(await composeStrip(
-          shots, XmasFrame.snowNight, date,
-          stickers: const [edge]));
+      final px = await _decode(await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, stickers: [edge]), date));
       expect(_isNoseRed(px.at(_inCell(0, 0.5, 0.97))), isTrue);
-      final below = StripLayout.cells[0].bottom + 14;
-      expect(_isNoseRed(px.at(Offset(StripLayout.cells[0].center.dx, below))),
+      final below = StripFormat.strip.cellRect(0).bottom + 12;
+      expect(
+          _isNoseRed(
+              px.at(Offset(StripFormat.strip.cellRect(0).center.dx, below))),
           isFalse);
     });
   });
@@ -227,9 +216,8 @@ void main() {
     });
 
     test('이미지가 칸 좌표 자리에 들어가고 투명한 곳은 사진이 비친다', () async {
-      final px = await _decode(await composeStrip(
-          shots, XmasFrame.snowNight, date,
-          stickers: [placed()]));
+      final px = await _decode(await composeStrip(shots,
+          StripStyle(format: StripFormat.strip, stickers: [placed()]), date));
       // 스티커 폭은 칸 폭의 0.4 → 칸 x 0.3..0.7. 왼쪽 절반(0.3..0.5)만 불투명.
       expect(isMagenta(px.at(_inCell(1, 0.4, 0.5))), isTrue);
       final clear = px.at(_inCell(1, 0.6, 0.5));
@@ -240,8 +228,14 @@ void main() {
 
     test('배경지·필터를 바꿔 다시 합성해도 같은 자리에 있다', () async {
       final px = await _decode(await composeStrip(
-          shots, XmasFrame.crayon, date,
-          filter: PhotoFilter.mono, snowSeed: 3, stickers: [placed()]));
+          shots,
+          StripStyle(
+              pattern: BoothPattern.tartan,
+              format: StripFormat.strip,
+              filter: PhotoFilter.mono,
+              snowSeed: 3,
+              stickers: [placed()]),
+          date));
       expect(isMagenta(px.at(_inCell(1, 0.4, 0.5))), isTrue,
           reason: '스티커는 필터를 먹지 않는다');
     });

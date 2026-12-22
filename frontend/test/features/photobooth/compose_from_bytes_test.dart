@@ -55,7 +55,7 @@ void main() {
         mirror: false);
     final codec = await ui.instantiateImageCodec(png);
     final img = (await codec.getNextFrame()).image;
-    expect([img.width, img.height], [1200, 3600]);
+    expect([img.width, img.height], [1080, 1920]);
     img.dispose();
   });
 
@@ -83,8 +83,8 @@ void main() {
     final codec = await ui.instantiateImageCodec(png);
     final img = (await codec.getNextFrame()).image;
     final data = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-    final c = StripLayout.cells[0].center;
-    final i = (c.dy.round() * 1200 + c.dx.round()) * 4;
+    final c = StripFormat.story.cellRect(0).center;
+    final i = (c.dy.round() * 1080 + c.dx.round()) * 4;
     expect([data.getUint8(i), data.getUint8(i + 1), data.getUint8(i + 2)],
         [0, 255, 0]);
     img.dispose();
