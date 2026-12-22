@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'frame_decor.dart';
+import 'knit_patterns.dart';
 
 /// 눈 입자 하나. 위치는 상자 기준 0..1, 크기는 상자 짧은 변 대비 비율.
 class SnowParticle {

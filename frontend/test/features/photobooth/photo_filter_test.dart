@@ -69,11 +69,10 @@ void main() {
     for (final f in PhotoFilter.values) {
       test(f.label, () async {
         final shot = await _solid(red);
-        final png = await composeStrip(
-            [shot, shot, shot, shot], XmasFrame.snowNight, date,
-            filter: f);
+        final png = await composeStrip([shot, shot, shot, shot],
+            StripStyle(format: StripFormat.strip, filter: f), date);
         final img = await _decode(png);
-        final px = await _pixel(img, StripLayout.cells[1].center);
+        final px = await _pixel(img, StripFormat.strip.cellRect(1).center);
         final want = f.apply(const [200, 50, 50]);
         for (var c = 0; c < 3; c++) {
           expect(px[c], closeTo(want[c], 3), reason: '${f.name} 채널 $c');
@@ -82,20 +81,23 @@ void main() {
       });
     }
 
-    test('프레임 장식에는 필터를 먹이지 않는다', () async {
+    test('배경 패턴·종이·문구에는 필터를 먹이지 않는다', () async {
       final shot = await _solid(red);
-      Future<List<int>> corner(PhotoFilter f) async {
-        final img = await _decode(await composeStrip(
-            [shot, shot, shot, shot], XmasFrame.santaRed, date,
-            filter: f));
-        // 칸과 장식 바깥의 배경(왼쪽 가장자리 중간).
-        final px = await _pixel(img, const Offset(40, 1800));
+      Future<List<List<int>>> outside(PhotoFilter f) async {
+        final img = await _decode(await composeStrip([shot, shot, shot, shot],
+            StripStyle(format: StripFormat.strip, filter: f), date));
+        final paper = StripFormat.strip.papers.single.paper;
+        // 배경(왼쪽 여백)과 종이 문구 띠.
+        final px = [
+          await _pixel(img, const Offset(30, 1800)),
+          await _pixel(img, Offset(paper.left + 20, paper.bottom - 30)),
+        ];
         img.dispose();
         return px;
       }
 
       expect(
-          await corner(PhotoFilter.mono), await corner(PhotoFilter.original));
+          await outside(PhotoFilter.mono), await outside(PhotoFilter.original));
     });
   });
 }

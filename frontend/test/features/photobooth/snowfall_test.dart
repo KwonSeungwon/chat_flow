@@ -53,39 +53,41 @@ void main() {
     });
 
     test('같은 시드로 다시 합성하면 같은 배치(같은 바이트)', () async {
-      final a =
-          await composeStrip(shots, XmasFrame.snowNight, date, snowSeed: 1225);
-      final b =
-          await composeStrip(shots, XmasFrame.snowNight, date, snowSeed: 1225);
+      final a = await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, snowSeed: 1225), date);
+      final b = await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, snowSeed: 1225), date);
       expect(a, b);
     });
 
     test('눈을 끄면 다르고, 시드가 다르면 배치가 다르다', () async {
-      final none = await composeStrip(shots, XmasFrame.snowNight, date);
-      final a =
-          await composeStrip(shots, XmasFrame.snowNight, date, snowSeed: 1225);
-      final b =
-          await composeStrip(shots, XmasFrame.snowNight, date, snowSeed: 77);
+      final none = await composeStrip(
+          shots, const StripStyle(format: StripFormat.strip), date);
+      final a = await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, snowSeed: 1225), date);
+      final b = await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, snowSeed: 77), date);
       expect(a, isNot(none));
       expect(a, isNot(b));
     });
 
-    test('눈은 칸 안에만 내리고 칸 밖 프레임은 그대로다', () async {
-      final none =
-          await _rgba(await composeStrip(shots, XmasFrame.santaRed, date));
-      final snow = await _rgba(
-          await composeStrip(shots, XmasFrame.santaRed, date, snowSeed: 1225));
+    test('눈은 칸 안에만 내리고 칸 밖 종이·배경은 그대로다', () async {
+      final none = await _rgba(await composeStrip(
+          shots, const StripStyle(format: StripFormat.strip), date));
+      final snow = await _rgba(await composeStrip(shots,
+          const StripStyle(format: StripFormat.strip, snowSeed: 1225), date));
+      final cells = [for (var i = 0; i < 4; i++) StripFormat.strip.cellRect(i)];
       var insideChanged = 0;
       for (var y = 0; y < 3600; y += 3) {
         for (var x = 0; x < 1200; x += 3) {
           final i = (y * 1200 + x) * 4;
           final same = none.getUint32(i) == snow.getUint32(i);
-          final inCell = StripLayout.cells
-              .any((c) => c.inflate(-1).contains(Offset(x + .5, y + .5)));
+          final inCell =
+              cells.any((c) => c.inflate(-1).contains(Offset(x + .5, y + .5)));
           if (!inCell && !same) {
             // 칸 테두리(안티에일리어싱)는 허용
-            final nearCell = StripLayout.cells
-                .any((c) => c.inflate(6).contains(Offset(x + .5, y + .5)));
+            final nearCell =
+                cells.any((c) => c.inflate(6).contains(Offset(x + .5, y + .5)));
             expect(nearCell, isTrue, reason: '칸 밖 ($x,$y)이 바뀌었다');
           }
           if (inCell && !same) insideChanged++;

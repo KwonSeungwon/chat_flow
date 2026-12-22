@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'booth_camera.dart';
 import 'booth_controls.dart';
+import 'booth_theme.dart';
+import 'knit_patterns.dart';
 import 'photo_filter.dart';
 import 'photo_input.dart';
 import 'face_finder.dart';
@@ -29,10 +31,12 @@ enum _Cam { loading, ready, unavailable }
 /// 태블릿처럼 넓은 화면(짧은 변 600 이상이거나 폭 900 이상)이면 좌우로 나눠 놓는다.
 bool isWideBooth(Size size) => size.shortestSide >= 600 || size.width >= 900;
 
-/// 크리스마스 네컷: 들어오면 바로 네 장 연속 촬영 → 결과에서 배경지·꾸미기 → 저장.
+/// 결과 화면을 좌우(미리보기 | 패널)로 놓을지. 폭이 좁은 세로 태블릿은 옆에 패널을 두면
+/// 미리보기가 작아져서 폰처럼 위아래로 놓는다.
+bool isSideBySideResult(Size size) =>
+    size.width >= 900 || (isWideBooth(size) && size.width > size.height);
 
-/// 촬영 화면의 색. 배경지는 찍은 뒤에 고르므로 촬영 화면은 첫 배경지 톤으로 고정한다.
-const _boothTone = XmasFrame.snowNight;
+/// 크리스마스 네컷: 들어오면 바로 연속 촬영 → 결과에서 배경지·꾸미기 → 저장.
 
 class PhotoboothPage extends ConsumerStatefulWidget {
   const PhotoboothPage({super.key});
@@ -52,8 +56,10 @@ class PhotoboothPage extends ConsumerStatefulWidget {
 class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     with WidgetsBindingObserver {
   _Stage _stage = _Stage.capture;
-  // 결과 화면에서 고르는 배경지. 처음 결과는 첫 번째 배경지로 만든다.
-  XmasFrame _frame = XmasFrame.values.first;
+  // 결과 화면에서 고르는 배경지 패턴·색과 저장 형식. 처음 결과는 노르딕 니트·레드·스토리.
+  BoothPattern _pattern = BoothPattern.values.first;
+  BoothPalette _palette = BoothPalette.values.first;
+  StripFormat _format = StripFormat.values.first;
   PhotoFilter _filter = PhotoFilter.original;
   // 미리보기에 눈 내리기 / 결과 칸에 눈 뿌리기. 결과의 눈 배치는 [_snowSeed]로 고정한다.
   bool _snowPreview = true;
@@ -90,8 +96,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   bool _sourcesMirror = false;
   // 화면의 스트립에 들어간 꾸미기 값. 다시 합성이 실패하면 선택을 이 값으로 되돌린다.
   StripStyle _stripStyle = const StripStyle();
-  // 화면의 스트립에 들어간 문구 입력값. 다시 합성이 실패하면 입력칸을 이 값으로 되돌린다.
+  // 화면의 스트립에 들어간 문구·메모 입력값. 다시 합성이 실패하면 입력칸을 이 값으로 되돌린다.
   String _stripCaptionText = '';
+  String _stripMemoText = '';
   // 합성 요청마다 올린다. 늦게 끝난 앞선 합성은 결과를 버린다.
   int _composeGen = 0;
   bool _recomposing = false;
@@ -121,14 +128,20 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   bool _useBackdrop = false;
   final _backdropImages = UserImageShelf(capacity: 1);
 
-  // 하단 문구. 결과 화면에서만 고친다.
+  // 하단 문구와 한 줄 메모. 결과 화면에서만 고친다. 입력이 멈추면 한 번 다시 합성한다.
   final _captionCtl = TextEditingController();
+  final _memoCtl = TextEditingController();
   Timer? _captionDebounce;
   String get _caption => normalizeCaption(_captionCtl.text);
+  String get _memo =>
+      _memoCtl.text.trim().characters.take(memoMaxChars).toString();
 
   StripStyle get _style => StripStyle(
-        frame: _frame,
+        pattern: _pattern,
+        palette: _palette,
+        format: _format,
         caption: _caption,
+        memo: _memo,
         filter: _filter,
         snowSeed: _snowOnStrip ? _snowSeed : null,
         stickers: _stickers,
@@ -175,9 +188,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _captionDebounce?.cancel();
     _stickerDebounce?.cancel();
     _captionCtl.dispose();
+    _memoCtl.dispose();
     _stickerImages.disposeAll();
     _backdropImages.disposeAll();
-    _StripPreviewPainter.clearCache();
     super.dispose();
   }
 
@@ -354,6 +367,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _sourcesMirror = mirror;
         _stripStyle = style;
         _stripCaptionText = _captionCtl.text;
+        _stripMemoText = _memoCtl.text;
         _recomposing = false;
         _takenAt = takenAt;
         _stage = _Stage.result;
@@ -378,12 +392,14 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     final style = _style;
     final baseStyle = style.withoutStickers();
     final captionText = _captionCtl.text;
+    final memoText = _memoCtl.text;
     if (style == _stripStyle && baseStyle == _baseStyle) {
       // 화면·저장본과 같은 꾸미기로 돌아왔다. 세대만 올려 늦게 올 앞선 합성을 버린다.
       setState(() {
         _recomposing = false;
         _stickersPending = false;
         _stripCaptionText = captionText;
+        _stripMemoText = memoText;
         _trimUserImages();
       });
       return;
@@ -411,29 +427,37 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _baseStyle = baseStyle;
         _stripStyle = style;
         _stripCaptionText = captionText;
+        _stripMemoText = memoText;
         _recomposing = false;
         _trimUserImages();
       });
     } catch (_) {
       if (_disposed || gen != _composeGen) return;
       final shown = _stripStyle;
-      final message = style.frame != shown.frame ||
+      final message = style.pattern != shown.pattern ||
+              style.palette != shown.palette ||
               !identical(style.backdrop, shown.backdrop)
           ? '배경지를 바꾸지 못했어요. 다시 골라 주세요.'
-          : style.filter != shown.filter
-              ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
-              : style.snowSeed != shown.snowSeed
-                  ? '눈을 바꾸지 못했어요. 다시 눌러 주세요.'
-                  : !listEquals(style.stickers, shown.stickers)
-                      ? '스티커를 바꾸지 못했어요. 다시 해 주세요.'
-                      : '문구를 바꾸지 못했어요. 다시 입력해 주세요.';
+          : style.format != shown.format
+              ? '출력 형식을 바꾸지 못했어요. 다시 골라 주세요.'
+              : style.filter != shown.filter
+                  ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
+                  : style.snowSeed != shown.snowSeed
+                      ? '눈을 바꾸지 못했어요. 다시 눌러 주세요.'
+                      : !listEquals(style.stickers, shown.stickers)
+                          ? '스티커를 바꾸지 못했어요. 다시 해 주세요.'
+                          : style.caption != shown.caption
+                              ? '문구를 바꾸지 못했어요. 다시 입력해 주세요.'
+                              : '메모를 바꾸지 못했어요. 다시 입력해 주세요.';
       _captionDebounce?.cancel();
       _captionDebounce = null;
       _stickerDebounce?.cancel();
       _stickerDebounce = null;
       setState(() {
         _recomposing = false;
-        _frame = shown.frame;
+        _pattern = shown.pattern;
+        _palette = shown.palette;
+        _format = shown.format;
         _useBackdrop = shown.backdrop != null;
         if (shown.backdrop case final b?) _backdrop = b;
         _filter = shown.filter;
@@ -445,6 +469,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         }
         // 화면의 스트립과 입력칸이 어긋난 채 저장되지 않게 되돌린다.
         _captionCtl.text = _stripCaptionText;
+        _memoCtl.text = _stripMemoText;
         _trimUserImages();
       });
       messenger.showSnackBar(SnackBar(content: Text(message)));
@@ -646,8 +671,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     return faces;
   }
 
-  /// 결과 화면에서 문구를 고치면 입력이 멈춘 뒤 한 번 다시 합성한다.
-  void _onResultCaptionChanged(String _) {
+  /// 결과 화면에서 문구·메모를 고치면 입력이 멈춘 뒤 한 번 다시 합성한다.
+  void _onResultTextChanged(String _) {
     _captionDebounce?.cancel();
     // 다시 합성할 때까지 저장을 잠근다(입력칸과 다른 문구가 저장되지 않게).
     setState(() {
@@ -658,19 +683,31 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     });
   }
 
-  void _onResultCaptionSubmitted(String _) {
+  void _onResultTextSubmitted(String _) {
     _captionDebounce?.cancel();
     _captionDebounce = null;
     _recompose();
   }
 
-  void _changeResultFrame(XmasFrame f) {
+  void _changePattern(BoothPattern p) {
     // 내 이미지를 읽는 동안 바꾸면 읽기가 끝난 뒤 선택이 뒤집힌다.
-    if (_pickingImage || (f == _frame && !_useBackdrop)) return;
+    if (_pickingImage || (p == _pattern && !_useBackdrop)) return;
     setState(() {
-      _frame = f;
+      _pattern = p;
       _useBackdrop = false;
     });
+    _recompose();
+  }
+
+  void _changePalette(BoothPalette c) {
+    if (c == _palette) return;
+    setState(() => _palette = c);
+    _recompose();
+  }
+
+  void _changeFormat(StripFormat f) {
+    if (f == _format) return;
+    setState(() => _format = f);
     _recompose();
   }
 
@@ -785,305 +822,312 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     };
   }
 
-  Widget _timerPicker(XmasFrame f) => TimerPicker(
+  /// 포토부스 화면 뼈대: 아이보리 니트 바탕, 투명 앱바.
+  Widget _boothScaffold(BuildContext context, Widget body) {
+    return Scaffold(
+      backgroundColor: BoothColors.ivory,
+      appBar: AppBar(
+        title: const Text('크리스마스 네컷'),
+        backgroundColor: Colors.transparent,
+        foregroundColor: BoothColors.redDeep,
+        titleTextStyle: Theme.of(context)
+            .appBarTheme
+            .titleTextStyle
+            ?.copyWith(color: BoothColors.redDeep, fontWeight: FontWeight.w800),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
+      extendBodyBehindAppBar: false,
+      body: KnitBackdrop(child: SafeArea(child: body)),
+    );
+  }
+
+  Widget _timerPicker() => TimerPicker(
         key: const Key('photobooth-timer'),
         choices: PhotoboothPage.timerChoices,
         selected: _countdownSeconds,
         // 찍는 동안에는 바꾸지 않는다(다음 컷 간격이 갑자기 바뀌지 않게).
         enabled: !_running && !_composing,
-        ink: f.ink,
-        subInk: f.subInk,
+        ink: BoothColors.red,
+        subInk: BoothColors.subInk,
         onChanged: (v) => setState(() => _countdownSeconds = v),
       );
 
-  /// 하단 문구 입력칸. 글자는 16px 이상(iOS Safari가 작은 입력칸을 확대한다).
-  Widget _captionField({
-    required ValueChanged<String> onChanged,
-    ValueChanged<String>? onSubmitted,
-  }) {
-    return TextField(
-      key: const Key('photobooth-caption'),
-      controller: _captionCtl,
-      maxLength: captionMaxChars,
-      textInputAction: TextInputAction.done,
-      onChanged: onChanged,
-      onSubmitted: onSubmitted,
-      style: const TextStyle(fontSize: 16),
-      decoration: const InputDecoration(
-        labelText: '아래 문구',
-        hintText: defaultCaption,
-        floatingLabelBehavior: FloatingLabelBehavior.always,
-        isDense: true,
-      ),
-    );
-  }
+  Widget _filterPicker(
+          {required ValueChanged<PhotoFilter> onChanged,
+          required Widget trailing,
+          WrapAlignment alignment = WrapAlignment.center}) =>
+      FilterPicker(
+        selected: _filter,
+        ink: BoothColors.red,
+        subInk: BoothColors.subInk,
+        alignment: alignment,
+        onChanged: onChanged,
+        trailing: trailing,
+      );
 
   Widget _captureView(BuildContext context) {
-    const f = _boothTone;
-    return Scaffold(
-      backgroundColor: f.background,
-      appBar: AppBar(
-        title: const Text('크리스마스 네컷'),
-        backgroundColor: Colors.transparent,
-        foregroundColor: f.ink,
-        titleTextStyle: Theme.of(context)
-            .appBarTheme
-            .titleTextStyle
-            ?.copyWith(color: f.ink),
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(builder: (context, c) {
-          final filters = FilterPicker(
-            selected: _filter,
-            ink: f.ink,
-            subInk: f.subInk,
-            onChanged: (v) => setState(() => _filter = v),
-            trailing: SnowToggle(
-              key: const Key('photobooth-snow-toggle'),
-              on: _snowPreview,
-              label: '눈',
-              semanticLabel: '미리보기에 눈 내리기',
-              ink: f.ink,
-              subInk: f.subInk,
-              onChanged: (v) => setState(() => _snowPreview = v),
-            ),
-          );
-          final wide = isWideBooth(MediaQuery.sizeOf(context));
-          if (wide && c.maxHeight > c.maxWidth) {
-            // 세로 태블릿: 옆에 두면 미리보기가 작아져서, 화면 폭 미리보기 아래에
-            // 진행 썸네일·필터(왼쪽)와 셔터(오른쪽)를 좌우로 놓는다.
-            final previewWidth = math.max(
-                160.0, math.min(c.maxWidth - 48, (c.maxHeight - 260) * 4 / 3));
-            final filtersStart = FilterPicker(
-              selected: _filter,
-              ink: f.ink,
-              subInk: f.subInk,
-              alignment: WrapAlignment.start,
+    return _boothScaffold(
+      context,
+      LayoutBuilder(builder: (context, c) {
+        Widget filters({WrapAlignment alignment = WrapAlignment.center}) =>
+            _filterPicker(
+              alignment: alignment,
               onChanged: (v) => setState(() => _filter = v),
-              trailing: filters.trailing,
-            );
-            return Column(
-              children: [
-                const SizedBox(height: 12),
-                _previewBox(f, previewWidth),
-                const SizedBox(height: 20),
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                        (c.maxWidth - previewWidth) / 2,
-                        0,
-                        (c.maxWidth - previewWidth) / 2,
-                        20),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _progress(f),
-                              const SizedBox(height: 16),
-                              filtersStart,
-                              if (_cam == _Cam.ready) ...[
-                                const SizedBox(height: 10),
-                                Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: _timerPicker(f)),
-                              ],
-                              const SizedBox(height: 8),
-                              Expanded(child: _status(f)),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 32),
-                        if (_cam == _Cam.ready) _shutter(f),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          }
-          if (wide) {
-            // 가로 태블릿: 왼쪽에 큰 4:3 미리보기, 오른쪽에 진행 썸네일·필터·안내·셔터.
-            final panel = c.maxWidth >= 1100 ? 340.0 : 290.0;
-            final previewWidth = math.max(160.0,
-                math.min(c.maxWidth - panel - 56, (c.maxHeight - 40) * 4 / 3));
-            return Row(
-              children: [
-                Expanded(
-                  child: Center(child: _previewBox(f, previewWidth)),
-                ),
-                SizedBox(
-                  width: panel,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 16, 24, 20),
-                    child: Column(
-                      children: [
-                        _progress(f),
-                        const SizedBox(height: 20),
-                        filters,
-                        const SizedBox(height: 12),
-                        Expanded(child: _status(f)),
-                        if (_cam == _Cam.ready) ...[
-                          _timerPicker(f),
-                          const SizedBox(height: 16),
-                          _shutter(f),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          }
-          final previewWidth = math.max(
-              120.0,
-              math.min(math.min(c.maxWidth - 32, 560.0),
-                  (c.maxHeight - 354) * 4 / 3));
-          return Center(
-            child: SizedBox(
-              width: previewWidth,
-              child: Column(
-                children: [
-                  const SizedBox(height: 4),
-                  _progress(f),
-                  const SizedBox(height: 14),
-                  _previewBox(f, previewWidth),
-                  const SizedBox(height: 8),
-                  filters,
-                  const SizedBox(height: 4),
-                  Expanded(child: _status(f)),
-                  // 폰: 셔터 바로 위 가운데에 타이머.
-                  if (_cam == _Cam.ready) ...[
-                    FittedBox(fit: BoxFit.scaleDown, child: _timerPicker(f)),
-                    const SizedBox(height: 10),
-                    _shutter(f),
-                  ],
-                  const SizedBox(height: 16),
-                ],
+              trailing: SnowToggle(
+                key: const Key('photobooth-snow-toggle'),
+                on: _snowPreview,
+                label: '눈',
+                semanticLabel: '미리보기에 눈 내리기',
+                ink: BoothColors.red,
+                subInk: BoothColors.subInk,
+                onChanged: (v) => setState(() => _snowPreview = v),
               ),
-            ),
+            );
+        final wide = isWideBooth(MediaQuery.sizeOf(context));
+        if (wide && c.maxHeight > c.maxWidth) {
+          // 세로 태블릿: 옆에 두면 미리보기가 작아져서, 화면 폭 미리보기 아래에
+          // 진행 썸네일·필터(왼쪽)와 셔터(오른쪽)를 좌우로 놓는다.
+          final previewWidth = math.max(
+              180.0, math.min(c.maxWidth - 48, (c.maxHeight - 260) * 4 / 3));
+          return Column(
+            children: [
+              const SizedBox(height: 12),
+              _previewBox(previewWidth),
+              const SizedBox(height: 20),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB((c.maxWidth - previewWidth) / 2,
+                      0, (c.maxWidth - previewWidth) / 2, 20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _progress(),
+                            const SizedBox(height: 16),
+                            filters(alignment: WrapAlignment.start),
+                            if (_cam == _Cam.ready) ...[
+                              const SizedBox(height: 10),
+                              Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _timerPicker()),
+                            ],
+                            const SizedBox(height: 8),
+                            Expanded(child: _status()),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 32),
+                      if (_cam == _Cam.ready) _shutter(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           );
-        }),
-      ),
+        }
+        if (wide) {
+          // 가로 태블릿: 왼쪽에 큰 4:3 미리보기, 오른쪽에 진행 썸네일·필터·안내·셔터.
+          final panel = c.maxWidth >= 1100 ? 340.0 : 290.0;
+          final previewWidth = math.max(180.0,
+              math.min(c.maxWidth - panel - 56, (c.maxHeight - 40) * 4 / 3));
+          return Row(
+            children: [
+              Expanded(child: Center(child: _previewBox(previewWidth))),
+              SizedBox(
+                width: panel,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 16, 24, 20),
+                  child: Column(
+                    children: [
+                      _progress(),
+                      const SizedBox(height: 20),
+                      filters(),
+                      const SizedBox(height: 12),
+                      Expanded(child: _status()),
+                      if (_cam == _Cam.ready) ...[
+                        _timerPicker(),
+                        const SizedBox(height: 16),
+                        _shutter(),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        final previewWidth = math.max(
+            136.0,
+            math.min(math.min(c.maxWidth - 24, 576.0),
+                (c.maxHeight - 354) * 4 / 3 + 16));
+        return Center(
+          child: SizedBox(
+            width: previewWidth,
+            child: Column(
+              children: [
+                const SizedBox(height: 4),
+                _progress(),
+                const SizedBox(height: 12),
+                _previewBox(previewWidth),
+                const SizedBox(height: 8),
+                filters(),
+                const SizedBox(height: 4),
+                Expanded(child: _status()),
+                // 폰: 셔터 바로 위 가운데에 타이머.
+                if (_cam == _Cam.ready) ...[
+                  FittedBox(fit: BoxFit.scaleDown, child: _timerPicker()),
+                  const SizedBox(height: 10),
+                  _shutter(),
+                ],
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        );
+      }),
     );
   }
 
-  Widget _progress(XmasFrame f) {
+  Widget _progress() {
     final mirrorThumb = !(_camera?.capturesMirrored ?? true);
     return Row(
       children: [
         for (var i = 0; i < PhotoboothPage.shotCount; i++) ...[
-          Container(
-            width: 40,
-            height: 30,
-            margin: const EdgeInsets.only(right: 6),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: f.placeholder,
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(
-                color: f.ink.withValues(
-                    alpha: i == _shots.length && _running ? 1 : 0.35),
-                width: i == _shots.length && _running ? 2.5 : 1.5,
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 44),
+              child: AspectRatio(
+                aspectRatio: StripLayout.cellAspect,
+                child: Container(
+                  margin: const EdgeInsets.only(right: 5),
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: BoothColors.placeholder,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: i == _shots.length && _running
+                          ? BoothColors.red
+                          : BoothColors.line,
+                      width: i == _shots.length && _running ? 2.5 : 1.4,
+                    ),
+                  ),
+                  child: i < _shots.length
+                      ? _filtered(Transform.flip(
+                          flipX: mirrorThumb,
+                          child: Image.memory(_shots[i],
+                              // 작은 칸이라 원본 해상도로 디코드하지 않는다.
+                              cacheWidth: 120,
+                              fit: BoxFit.cover,
+                              gaplessPlayback: true)))
+                      : null,
+                ),
               ),
             ),
-            child: i < _shots.length
-                ? _filtered(Transform.flip(
-                    flipX: mirrorThumb,
-                    child: Image.memory(_shots[i],
-                        // 작은 칸이라 원본 해상도로 디코드하지 않는다.
-                        cacheWidth: 120,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true)))
-                : null,
           ),
         ],
-        const Spacer(),
+        const SizedBox(width: 6),
         Text('${_shots.length} / ${PhotoboothPage.shotCount}',
-            style: TextStyle(
-                color: f.ink,
+            style: const TextStyle(
+                color: BoothColors.ink,
                 fontSize: 15,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()])),
+                fontWeight: FontWeight.w800,
+                fontFeatures: [FontFeature.tabularFigures()])),
       ],
     );
   }
 
-  Widget _previewBox(XmasFrame f, double width) {
+  /// 카메라 미리보기. 아이보리 매트(바느질 점선) 안에 4:3 창. [width]는 매트 포함 폭.
+  Widget _previewBox(double width) {
+    const mat = 8.0;
+    final inner = width - mat * 2;
     final cam = _camera;
-    Widget inner;
+    Widget view;
     if (_cam == _Cam.ready && cam != null) {
-      inner = cam.buildPreview(_filter);
+      view = cam.buildPreview(_filter);
     } else if (_cam == _Cam.loading) {
-      inner = Center(child: CircularProgressIndicator(color: f.ink));
+      view = const Center(
+          child: CircularProgressIndicator(color: BoothColors.red));
     } else {
-      inner = _unavailable(f);
+      view = _unavailable();
     }
-    return SizedBox(
+    return Container(
       width: width,
-      height: width * 3 / 4,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: f.cellLine, width: 3),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(13),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: f.placeholder),
-              inner,
-              if (_snowPreview && _cam == _Cam.ready) const SnowfallOverlay(),
-              if (_count != null)
-                Center(
-                  child: Text('$_count',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 112,
-                        fontWeight: FontWeight.w800,
-                        height: 1,
-                        shadows: [
-                          Shadow(blurRadius: 18, color: Colors.black45)
-                        ],
-                      )),
-                ),
-              if (_freezeShot != null)
-                _filtered(Transform.flip(
-                  key: const Key('photobooth-freeze'),
-                  // 미리보기는 거울이므로 거울이 아닌 원본은 뒤집어 같은 방향으로 보인다.
-                  flipX: !(cam?.capturesMirrored ?? true),
-                  child: Image.memory(_freezeShot!,
-                      fit: BoxFit.cover, gaplessPlayback: true),
-                )),
-              if (_flash)
-                IgnorePointer(
-                  child: TweenAnimationBuilder<double>(
-                    key: const Key('photobooth-flash'),
-                    tween: Tween(begin: 1, end: 0),
-                    duration: _flashFade,
-                    curve: Curves.easeOut,
-                    builder: (context, v, child) =>
-                        Opacity(opacity: v, child: child),
-                    child: const ColoredBox(color: Colors.white),
+      padding: const EdgeInsets.all(mat),
+      decoration: BoxDecoration(
+        color: BoothColors.card,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: BoothColors.line, width: 1.2),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x2E5A3A28), blurRadius: 18, offset: Offset(0, 8)),
+        ],
+      ),
+      child: CustomPaint(
+        foregroundPainter: const StitchPainter(
+            color: Color(0x99B3242D), radius: 16, inset: -4.5, width: 1.4),
+        child: SizedBox(
+          width: inner,
+          height: inner * 3 / 4,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const ColoredBox(color: BoothColors.placeholder),
+                view,
+                if (_snowPreview && _cam == _Cam.ready) const SnowfallOverlay(),
+                if (_count != null)
+                  Center(
+                    child: Text('$_count',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 112,
+                          fontWeight: FontWeight.w800,
+                          height: 1,
+                          shadows: [
+                            Shadow(blurRadius: 18, color: Colors.black45)
+                          ],
+                        )),
                   ),
-                ),
-              if (_composing)
-                ColoredBox(
-                  color: f.background.withValues(alpha: 0.85),
-                  child: Center(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      CircularProgressIndicator(color: f.ink),
-                      const SizedBox(height: 12),
-                      Text('네컷을 만드는 중',
-                          style: TextStyle(color: f.ink, fontSize: 14)),
-                    ]),
+                if (_freezeShot != null)
+                  _filtered(Transform.flip(
+                    key: const Key('photobooth-freeze'),
+                    // 미리보기는 거울이므로 거울이 아닌 원본은 뒤집어 같은 방향으로 보인다.
+                    flipX: !(cam?.capturesMirrored ?? true),
+                    child: Image.memory(_freezeShot!,
+                        fit: BoxFit.cover, gaplessPlayback: true),
+                  )),
+                if (_flash)
+                  IgnorePointer(
+                    child: TweenAnimationBuilder<double>(
+                      key: const Key('photobooth-flash'),
+                      tween: Tween(begin: 1, end: 0),
+                      duration: _flashFade,
+                      curve: Curves.easeOut,
+                      builder: (context, v, child) =>
+                          Opacity(opacity: v, child: child),
+                      child: const ColoredBox(color: Colors.white),
+                    ),
                   ),
-                ),
-            ],
+                if (_composing)
+                  ColoredBox(
+                    color: BoothColors.card.withValues(alpha: 0.88),
+                    child: const Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        CircularProgressIndicator(color: BoothColors.red),
+                        SizedBox(height: 12),
+                        Text('네컷을 만드는 중',
+                            style: TextStyle(
+                                color: BoothColors.ink, fontSize: 14)),
+                      ]),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1096,7 +1140,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     return cf == null ? child : ColorFiltered(colorFilter: cf, child: child);
   }
 
-  Widget _unavailable(XmasFrame f) {
+  Widget _unavailable() {
     final (title, body) = switch (_camIssue) {
       CameraIssue.permissionDenied => (
           '카메라 권한이 꺼져 있어요',
@@ -1124,19 +1168,23 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.no_photography_rounded, color: f.ink, size: 30),
+          const Icon(Icons.no_photography_rounded,
+              color: BoothColors.red, size: 30),
           const SizedBox(height: 8),
           Text(title,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: f.ink, fontSize: 16, fontWeight: FontWeight.w700)),
+              style: const TextStyle(
+                  color: BoothColors.ink,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Flexible(
             child: Text(
               body,
               textAlign: TextAlign.center,
               overflow: TextOverflow.fade,
-              style: TextStyle(color: f.subInk, fontSize: 13, height: 1.35),
+              style: const TextStyle(
+                  color: BoothColors.subInk, fontSize: 13, height: 1.35),
             ),
           ),
         ],
@@ -1144,24 +1192,23 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
-  Widget _status(XmasFrame f) {
-    final textStyle = TextStyle(color: f.ink, fontSize: 14, height: 1.4);
+  Widget _status() {
+    const textStyle =
+        TextStyle(color: BoothColors.ink, fontSize: 14, height: 1.4);
     final children = <Widget>[];
     if (_cam == _Cam.unavailable) {
       children.addAll([
-        FilledButton.icon(
+        const SizedBox(height: 6),
+        BoothPrimaryButton(
+          key: const Key('photobooth-pick-photos'),
+          label: '사진 4장 고르기',
+          icon: Icons.photo_library_rounded,
+          height: 50,
           onPressed: _composing ? null : _pickPhotos,
-          icon: const Icon(Icons.photo_library_rounded),
-          label: const Text('사진 4장 고르기'),
-          style: FilledButton.styleFrom(
-            backgroundColor: f.ink,
-            foregroundColor: f.background,
-            minimumSize: const Size.fromHeight(48),
-          ),
         ),
         TextButton(
           onPressed: _composing ? null : _openCamera,
-          style: TextButton.styleFrom(foregroundColor: f.ink),
+          style: TextButton.styleFrom(foregroundColor: BoothColors.redDeep),
           child: const Text('카메라 다시 켜기'),
         ),
       ]);
@@ -1171,7 +1218,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             textAlign: TextAlign.center, style: textStyle),
         TextButton(
           onPressed: _startRun,
-          style: TextButton.styleFrom(foregroundColor: f.ink),
+          style: TextButton.styleFrom(foregroundColor: BoothColors.redDeep),
           child: const Text('이 컷 다시 찍기'),
         ),
       ]);
@@ -1189,18 +1236,19 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             onPressed: _stopRun,
             icon: const Icon(Icons.pause_rounded),
             label: const Text('멈추기'),
-            style: TextButton.styleFrom(foregroundColor: f.ink),
+            style: TextButton.styleFrom(foregroundColor: BoothColors.redDeep),
           ),
         ));
       }
     } else if (_cam == _Cam.ready && !_composing) {
-      children.addAll([
+      children.addAll(const [
         Text('둘이 화면 안에 들어오면 셔터를 눌러요. 배경지는 찍은 뒤에 골라요.',
             textAlign: TextAlign.center, style: textStyle),
-        const SizedBox(height: 4),
+        SizedBox(height: 4),
         Text('사진은 이 기기 안에서만 만들어지고 서버에 올라가지 않아요.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: f.subInk, fontSize: 12.5, height: 1.35)),
+            style: TextStyle(
+                color: BoothColors.subInk, fontSize: 12.5, height: 1.35)),
       ]);
     }
     if (_notice != null) {
@@ -1208,7 +1256,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         padding: const EdgeInsets.only(top: 6),
         child: Text(_notice!,
             textAlign: TextAlign.center,
-            style: textStyle.copyWith(fontWeight: FontWeight.w700)),
+            style: textStyle.copyWith(
+                color: BoothColors.redDeep, fontWeight: FontWeight.w700)),
       ));
     }
     return SingleChildScrollView(
@@ -1219,7 +1268,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
-  Widget _shutter(XmasFrame f) {
+  /// 셔터: 레드 원판에 아이보리 바느질 고리.
+  Widget _shutter() {
     final enabled = !_running && !_composing;
     return Semantics(
       button: true,
@@ -1232,15 +1282,27 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           opacity: enabled ? 1 : 0.4,
           duration: const Duration(milliseconds: 150),
           child: Container(
-            width: 76,
-            height: 76,
-            padding: const EdgeInsets.all(6),
+            width: 80,
+            height: 80,
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: f.ink, width: 4),
+              color: BoothColors.card,
+              border: Border.all(color: BoothColors.red, width: 3.5),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x335A3A28),
+                    blurRadius: 12,
+                    offset: Offset(0, 5)),
+              ],
             ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(shape: BoxShape.circle, color: f.ink),
+            child: const DecoratedBox(
+              decoration:
+                  BoxDecoration(shape: BoxShape.circle, color: BoothColors.red),
+              child: CustomPaint(
+                painter: StitchPainter(
+                    color: Color(0xCCFFF8EC), radius: 32, inset: 6),
+              ),
             ),
           ),
         ),
@@ -1249,118 +1311,132 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   }
 
   Widget _resultView(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final wide = isWideBooth(MediaQuery.sizeOf(context));
-    return Scaffold(
-      appBar: AppBar(title: const Text('크리스마스 네컷')),
-      body: SafeArea(
-        child: wide
-            ? _resultWide(scheme)
-            : _zoomCell != null
-                ? _zoomEditor(scheme, _zoomCell!)
-                : _resultPhone(scheme),
-      ),
+    final size = MediaQuery.sizeOf(context);
+    return _boothScaffold(
+      context,
+      isSideBySideResult(size)
+          ? _resultWide()
+          : _zoomCell != null
+              ? _zoomEditor(_zoomCell!)
+              : _resultStacked(tall: isWideBooth(size)),
     );
   }
 
-  /// 폰: 왼쪽에 세로 스트립, 오른쪽에 꾸미기 도구, 아래에 다시 찍기·저장.
-  Widget _resultPhone(ColorScheme scheme) {
-    return Column(
-      children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            child: LayoutBuilder(builder: (context, c) {
-              final stripWidth = math.min(c.maxHeight / 3, c.maxWidth * 0.52);
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                      width: stripWidth,
-                      child: Center(child: _stripView(scheme))),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: _tools(scheme, wide: false),
-                    ),
-                  ),
-                ],
-              );
-            }),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: _resultActions(),
-        ),
-      ],
-    );
-  }
-
-  /// 태블릿·넓은 화면: 왼쪽에 큰 스트립(바로 스티커를 만진다), 오른쪽에 도구와 저장.
-  Widget _resultWide(ColorScheme scheme) {
+  /// 폰·좁은 세로 태블릿: 위에 큰 미리보기(배경 위 스트립), 아래에 편집 패널, 맨 아래 저장.
+  Widget _resultStacked({required bool tall}) {
     return LayoutBuilder(builder: (context, c) {
-      final panel = c.maxWidth >= 1100 ? 400.0 : 340.0;
-      // 스트립과 도구를 한 덩어리로 가운데에 모은다(가로 태블릿에서 사이가 벌어지지 않게).
-      final stripWidth =
-          math.min((c.maxHeight - 32) / 3, c.maxWidth - panel - 64);
-      return Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 12, 16),
-              child: SizedBox(width: stripWidth, child: _stripView(scheme)),
+      final previewHeight =
+          (c.maxHeight * (tall ? 0.5 : 0.44)).clamp(160.0, 720.0);
+      return Column(
+        children: [
+          SizedBox(
+            height: previewHeight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+              child: Center(child: _previewView()),
             ),
-            const SizedBox(width: 24),
-            SizedBox(
-              width: panel,
-              height: c.maxHeight,
-              child: Column(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(0, 16, 24, 16),
-                      child: _tools(scheme, wide: true),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 0, 24, 20),
-                    child: _resultActions(),
-                  ),
-                ],
+          ),
+          Expanded(
+            child: _panelCard(
+              radius: const BorderRadius.vertical(top: Radius.circular(24)),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+                child: _tools(zoomButton: true),
               ),
             ),
-          ],
-        ),
+          ),
+          ColoredBox(
+            color: BoothColors.card,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              child: _resultActions(),
+            ),
+          ),
+        ],
       );
     });
   }
 
-  Widget _stripView(ColorScheme scheme) {
+  /// 태블릿·넓은 화면: 왼쪽에 큰 미리보기(바로 스티커를 만진다), 오른쪽에 편집 패널과 저장.
+  Widget _resultWide() {
+    return LayoutBuilder(builder: (context, c) {
+      final panel = c.maxWidth >= 1100 ? 420.0 : 360.0;
+      return Row(
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 20, 24),
+              child: Center(child: _previewView()),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 12, 20, 20),
+            child: SizedBox(
+              width: panel,
+              child: _panelCard(
+                radius: BorderRadius.circular(24),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                        child: _tools(zoomButton: false),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+                      child: _resultActions(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  Widget _panelCard({required BorderRadius radius, required Widget child}) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: BoothColors.card,
+        borderRadius: radius,
+        border: Border.all(color: BoothColors.line, width: 1.2),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x225A3A28), blurRadius: 20, offset: Offset(0, 6)),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  /// 저장본과 같은 그림(배경 위 스트립). 비율은 저장 형식 그대로다.
+  Widget _previewView() {
+    final size = _stripStyle.format.size;
     return AspectRatio(
-      aspectRatio: 1 / 3,
+      aspectRatio: size.width / size.height,
       child: DecoratedBox(
         key: const Key('photobooth-result'),
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           boxShadow: [
             BoxShadow(
-                color: scheme.shadow.withValues(alpha: 0.18),
-                blurRadius: 18,
-                offset: const Offset(0, 6)),
+                color: Color(0x405A3A28), blurRadius: 22, offset: Offset(0, 8)),
           ],
         ),
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _stickerCanvas(scheme, StickerCanvas.fullStrip),
+            _stickerCanvas(Offset.zero & size),
             if (_recomposing)
               IgnorePointer(
                 child: ColoredBox(
                   key: const Key('photobooth-recomposing'),
-                  color: scheme.surface.withValues(alpha: 0.55),
-                  child: Center(
-                    child: CircularProgressIndicator(color: scheme.primary),
+                  color: BoothColors.card.withValues(alpha: 0.55),
+                  child: const Center(
+                    child: CircularProgressIndicator(color: BoothColors.red),
                   ),
                 ),
               ),
@@ -1370,14 +1446,16 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
-  Widget _stickerCanvas(ColorScheme scheme, Rect region) {
+  /// 스티커를 만지는 캔버스. 화면에 걸린 저장본의 형식을 따른다(합성 중에는 이전 형식).
+  Widget _stickerCanvas(Rect region) {
     return StickerCanvas(
       base: _basePng!,
+      format: _stripStyle.format,
       region: region,
       stickers: _stickers,
       selectedId: _selectedSticker,
       targetCell: _stickers.isEmpty && _zoomCell == null ? null : _stickerCell,
-      accent: scheme.primary,
+      accent: BoothColors.red,
       onSelect: (id) => setState(() => _selectedSticker = id),
       onCellTap: (cell) => setState(() => _stickerCell = cell),
       onChanged: _onStickerChanged,
@@ -1386,141 +1464,179 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
-  Widget _sectionTitle(ColorScheme scheme, String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text,
-            style: TextStyle(
-                color: scheme.onSurfaceVariant,
-                fontSize: 13,
-                fontWeight: FontWeight.w700)),
-      );
-
-  Widget _tools(ColorScheme scheme, {required bool wide}) {
+  /// 패널 순서: 배경지 패턴 → 색 → 출력 형식 → 문구·메모 → 필터·눈 → 스티커.
+  Widget _tools({required bool zoomButton}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _frameRail(scheme, thumbWidth: wide ? 58 : 44),
-        const SizedBox(height: 16),
-        _sectionTitle(scheme, '필터'),
-        FilterPicker(
-          selected: _filter,
-          ink: scheme.primary,
-          subInk: scheme.onSurfaceVariant,
-          onChanged: _changeResultFilter,
+        _patternGrid(),
+        const SizedBox(height: 20),
+        _paletteRow(),
+        const SizedBox(height: 20),
+        _formatRow(),
+        const SizedBox(height: 22),
+        _textField(
+          key: const Key('photobooth-caption'),
+          controller: _captionCtl,
+          maxLength: captionMaxChars,
+          label: '문구',
+          hint: defaultCaption,
+        ),
+        const SizedBox(height: 10),
+        _textField(
+          key: const Key('photobooth-memo'),
+          controller: _memoCtl,
+          maxLength: memoMaxChars,
+          label: '날짜·한 줄 메모',
+          hint: stripDateLabel(_takenAt ?? ref.read(photoboothNowProvider)()),
+        ),
+        const SizedBox(height: 14),
+        const BoothSectionTitle('필터'),
+        _filterPicker(
           alignment: WrapAlignment.start,
+          onChanged: _changeResultFilter,
           trailing: SnowToggle(
             key: const Key('photobooth-snow-strip'),
             on: _snowOnStrip,
             label: '눈',
             semanticLabel: '사진에 눈 뿌리기',
-            ink: scheme.primary,
-            subInk: scheme.onSurfaceVariant,
+            ink: BoothColors.red,
+            subInk: BoothColors.subInk,
             onChanged: (_) => _toggleStripSnow(),
           ),
         ),
-        const SizedBox(height: 14),
-        _sectionTitle(scheme, '스티커'),
-        _stickerTools(scheme, zoomButton: !wide),
-        const SizedBox(height: 16),
-        _captionField(
-          onChanged: _onResultCaptionChanged,
-          onSubmitted: _onResultCaptionSubmitted,
-        ),
+        const SizedBox(height: 18),
+        const BoothSectionTitle('스티커'),
+        _stickerTools(zoomButton: zoomButton),
       ],
     );
   }
 
-  /// 배경지 고르기. 결과 화면에서 가장 먼저 보이는 도구다. 실제 배경지를 작은 1:3
-  /// 스트립으로 그려 가로로 넘겨 보고, 고른 것은 테두리와 이름으로 표시한다.
-  Widget _frameRail(ColorScheme scheme, {required double thumbWidth}) {
-    final fontFamily = Theme.of(context).textTheme.titleLarge?.fontFamily;
-    final date = _takenAt ?? ref.read(photoboothNowProvider)();
-    const ring = 3.0 + 2.5; // 고른 표시 안쪽 여백 + 테두리
+  /// 문구·메모 입력칸. 글자는 16px 이상(iOS Safari가 작은 입력칸을 확대한다).
+  Widget _textField({
+    required Key key,
+    required TextEditingController controller,
+    required int maxLength,
+    required String label,
+    required String hint,
+  }) {
+    return TextField(
+      key: key,
+      controller: controller,
+      maxLength: maxLength,
+      textInputAction: TextInputAction.done,
+      onChanged: _onResultTextChanged,
+      onSubmitted: _onResultTextSubmitted,
+      cursorColor: BoothColors.red,
+      style: const TextStyle(fontSize: 16, color: BoothColors.ink),
+      decoration: boothInputDecoration(label: label, hint: hint),
+    );
+  }
+
+  /// 배경지 패턴 고르기. 지금 고른 색으로 그린 견본 타일 + 끝에 "내 이미지".
+  Widget _patternGrid() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+        BoothSectionTitle('배경지',
+            value: _useBackdrop ? '내 이미지' : _pattern.label),
+        LayoutBuilder(builder: (context, c) {
+          const gap = 8.0;
+          const perRow = 4;
+          final w = (c.maxWidth - gap * (perRow - 1)) / perRow;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
             children: [
-              Text('배경지',
-                  style: TextStyle(
-                      color: scheme.onSurface,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(_useBackdrop ? '내 이미지' : _frame.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: scheme.primary,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700)),
+              for (final p in BoothPattern.values)
+                _PatternTile(
+                  key: Key('photobooth-pattern-${p.name}'),
+                  pattern: p,
+                  palette: _palette,
+                  selected: p == _pattern && !_useBackdrop,
+                  width: w,
+                  onTap: () => _changePattern(p),
+                ),
+              _MyBackdropTile(
+                key: const Key('photobooth-pattern-my-image'),
+                image: _backdrop,
+                selected: _useBackdrop,
+                width: w,
+                onTap: _pickingImage ? null : _onMyBackdropTap,
               ),
             ],
-          ),
-        ),
-        LayoutBuilder(builder: (context, c) {
-          // 넘겨 볼 수 있다는 걸 알 수 있게, 다 들어가지 않으면 마지막 썸네일이
-          // 반쯤 걸리도록 크기를 맞춘다.
-          const gap = 6.0;
-          const slot = ring * 2 + gap;
-          final n = XmasFrame.values.length + 1; // + 내 이미지
-          var w = thumbWidth;
-          final fits = ((c.maxWidth + gap) / (w + slot)).floor();
-          if (fits < n) {
-            w = math.max(32.0, c.maxWidth / (fits + 0.5) - slot);
-          }
-          return SizedBox(
-            height: w * 3 + ring * 2,
-            // 일곱 장뿐이라 한 번에 만든다(화면 밖 썸네일도 접근성 트리에 남는다).
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final f in XmasFrame.values) ...[
-                    if (f != XmasFrame.values.first) const SizedBox(width: gap),
-                    _FrameThumb(
-                      frame: f,
-                      selected: f == _frame && !_useBackdrop,
-                      width: w,
-                      date: date,
-                      fontFamily: fontFamily,
-                      onTap: () => _changeResultFrame(f),
-                    ),
-                  ],
-                  const SizedBox(width: gap),
-                  _MyBackdropThumb(
-                    image: _backdrop,
-                    selected: _useBackdrop,
-                    width: w,
-                    date: date,
-                    fontFamily: fontFamily,
-                    onTap: _pickingImage ? null : _onMyBackdropTap,
-                  ),
-                ],
-              ),
-            ),
           );
         }),
       ],
     );
   }
 
-  Widget _stickerTools(ColorScheme scheme, {required bool zoomButton}) {
+  Widget _paletteRow() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BoothSectionTitle('색', value: _palette.label),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            for (final c in BoothPalette.values)
+              _PaletteSwatch(
+                key: Key('photobooth-palette-${c.name}'),
+                palette: c,
+                selected: c == _palette,
+                onTap: () => _changePalette(c),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _formatRow() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BoothSectionTitle('출력 형식',
+            value:
+                '${_format.size.width.toInt()}×${_format.size.height.toInt()}'),
+        Row(
+          children: [
+            for (final f in StripFormat.values) ...[
+              if (f != StripFormat.values.first) const SizedBox(width: 8),
+              Expanded(
+                child: _FormatChip(
+                  key: Key('photobooth-format-${f.name}'),
+                  format: f,
+                  selected: f == _format,
+                  onTap: () => _changeFormat(f),
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (_format == StripFormat.twin)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('같은 스트립 두 줄이에요. 인화해서 가운데를 잘라 나눠 가져요.',
+                style: TextStyle(
+                    color: BoothColors.subInk, fontSize: 12.5, height: 1.35)),
+          ),
+      ],
+    );
+  }
+
+  Widget _stickerTools({required bool zoomButton}) {
     final canAuto = ref.read(faceFinderProvider) != null;
-    final hintStyle =
-        TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5, height: 1.35);
+    const hintStyle =
+        TextStyle(color: BoothColors.subInk, fontSize: 12.5, height: 1.35);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         StickerPalette(
           enabled: !_findingFaces && !_pickingImage,
-          accent: scheme.primary,
-          border: scheme.outlineVariant,
+          accent: BoothColors.red,
+          border: BoothColors.line,
           onPick: _addSticker,
           userImages: _stickerImages.images,
           onAddUserImage: _addUserImageSticker,
@@ -1538,15 +1654,16 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                     child: Switch(
                       key: const Key('photobooth-sticker-auto'),
                       value: _autoFace,
+                      activeTrackColor: BoothColors.red,
                       onChanged: (v) => setState(() => _autoFace = v),
                     ),
                   ),
                 ),
                 const SizedBox(width: 4),
-                Flexible(
+                const Flexible(
                   child: Text('얼굴에 맞추기',
                       style: TextStyle(
-                          color: scheme.onSurface,
+                          color: BoothColors.ink,
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600)),
                 ),
@@ -1554,15 +1671,15 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             ),
           ),
         if (_findingFaces)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
             child: Row(children: [
               SizedBox(
                   width: 14,
                   height: 14,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: scheme.primary)),
-              const SizedBox(width: 8),
+                      strokeWidth: 2, color: BoothColors.red)),
+              SizedBox(width: 8),
               Text('얼굴 찾는 중', style: hintStyle),
             ]),
           )
@@ -1585,6 +1702,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
               onPressed: () => setState(() {
                 _zoomCell = _selectedStickerCell ?? _stickerCell;
               }),
+              style: TextButton.styleFrom(foregroundColor: BoothColors.redDeep),
               icon: const Icon(Icons.zoom_in_rounded),
               label: const Text('크게 보고 붙이기'),
             ),
@@ -1601,7 +1719,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   }
 
   /// 폰: 칸 하나를 화면 폭으로 키워 스티커를 붙이고 다듬는다.
-  Widget _zoomEditor(ColorScheme scheme, int cell) {
+  Widget _zoomEditor(int cell) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1617,6 +1735,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                     label: Center(child: Text('${i + 1}컷')),
                     selected: i == cell,
                     showCheckmark: false,
+                    selectedColor: BoothColors.red,
+                    backgroundColor: BoothColors.card,
+                    side: const BorderSide(color: BoothColors.line),
+                    labelStyle: TextStyle(
+                        color: i == cell ? BoothColors.onRed : BoothColors.ink,
+                        fontWeight: FontWeight.w700),
                     onSelected: (_) => setState(() {
                       _zoomCell = i;
                       _stickerCell = i;
@@ -1634,115 +1758,93 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             aspectRatio: StripLayout.cellAspect,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: _stickerCanvas(scheme, StripLayout.cells[cell]),
+              child: _stickerCanvas(_stripStyle.format.cellRect(cell)),
             ),
           ),
         ),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-            child: _stickerTools(scheme, zoomButton: false),
+            child: _stickerTools(zoomButton: false),
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: FilledButton(
+          child: BoothPrimaryButton(
+            label: '다 붙였어요',
+            icon: Icons.check_rounded,
+            height: 50,
             onPressed: () => setState(() => _zoomCell = null),
-            style:
-                FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            child: const Text('다 붙였어요'),
           ),
         ),
       ],
     );
   }
 
+  bool get _saveLocked =>
+      _saving || _recomposing || _captionDebounce != null || _stickersPending;
+
   Widget _resultActions() {
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: _startCapture,
-            icon: const Icon(Icons.replay_rounded),
-            label: const Text('다시 찍기'),
-            style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(50)),
-          ),
+        BoothPrimaryButton(
+          key: const Key('photobooth-save'),
+          label: '사진 저장',
+          icon: Icons.download_rounded,
+          onPressed: _saveLocked ? null : _save,
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: FilledButton.icon(
-            onPressed: _saving ||
-                    _recomposing ||
-                    _captionDebounce != null ||
-                    _stickersPending
-                ? null
-                : _save,
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('저장'),
-            style:
-                FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: BoothSecondaryButton(
+                label: '다시 찍기',
+                icon: Icons.replay_rounded,
+                onPressed: _startCapture,
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-/// 결과 화면의 배경지 썸네일. 실제 배경지를 사진 없이 작게 그린다.
-class _FrameThumb extends StatelessWidget {
-  const _FrameThumb({
-    required this.frame,
+/// 배경지 패턴 견본 타일. 고른 타일은 레드 테두리와 바느질 점선.
+class _PatternTile extends StatelessWidget {
+  const _PatternTile({
+    super.key,
+    required this.pattern,
+    required this.palette,
     required this.selected,
     required this.width,
-    required this.date,
-    required this.fontFamily,
     required this.onTap,
   });
 
-  final XmasFrame frame;
+  final BoothPattern pattern;
+  final BoothPalette palette;
   final bool selected;
   final double width;
-  final DateTime date;
-  final String? fontFamily;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
       selected: selected,
-      label: '${frame.label} 배경지',
+      label: '${pattern.label} 배경지',
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: selected ? scheme.primary : Colors.transparent,
-              width: 2.5,
-            ),
-          ),
-          child: SizedBox(
-            key: Key('photobooth-frame-${frame.name}'),
-            width: width,
-            height: width * 3,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: scheme.outlineVariant, width: 0.5),
-              ),
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter:
-                      _StripPreviewPainter(frame, date, fontFamily),
-                ),
-              ),
+        child: _TileFrame(
+          width: width,
+          selected: selected,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _PatternSwatchPainter(pattern, palette),
             ),
           ),
         ),
@@ -1751,28 +1853,76 @@ class _FrameThumb extends StatelessWidget {
   }
 }
 
-/// 배경지 목록 끝의 "내 이미지". 고르기 전에는 고르기 버튼, 고른 뒤에는 그 이미지를 깐
-/// 작은 스트립을 보여 준다. 고른 상태에서 누르면 다른 이미지로 바꾼다.
-class _MyBackdropThumb extends StatelessWidget {
-  const _MyBackdropThumb({
+/// 타일 테두리: 고르면 레드 테두리 + 안쪽 아이보리 바느질 점선.
+class _TileFrame extends StatelessWidget {
+  const _TileFrame(
+      {required this.width, required this.selected, required this.child});
+
+  final double width;
+  final bool selected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      width: width,
+      height: width * 0.78,
+      padding: EdgeInsets.all(selected ? 3 : 1.5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: selected ? BoothColors.red : BoothColors.line,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(selected ? 11 : 12.5),
+        child: CustomPaint(
+          foregroundPainter: selected
+              ? const StitchPainter(
+                  color: Color(0xE6FFF8EC), radius: 11, inset: 4, width: 1.5)
+              : null,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _PatternSwatchPainter extends CustomPainter {
+  _PatternSwatchPainter(this.pattern, this.palette);
+
+  final BoothPattern pattern;
+  final BoothPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 작은 타일에 무늬가 몇 번 반복돼 보이도록 줄여 그린다.
+    paintPattern(canvas, Offset.zero & size, pattern, palette,
+        unit: (size.width / 260).clamp(0.22, 0.5));
+  }
+
+  @override
+  bool shouldRepaint(_PatternSwatchPainter old) =>
+      old.pattern != pattern || old.palette != palette;
+}
+
+/// 배경지 끝의 "내 이미지". 고르기 전에는 고르기 버튼, 고른 뒤에는 그 이미지.
+/// 고른 상태에서 누르면 다른 이미지로 바꾼다.
+class _MyBackdropTile extends StatelessWidget {
+  const _MyBackdropTile({
+    super.key,
     required this.image,
     required this.selected,
     required this.width,
-    required this.date,
-    required this.fontFamily,
     required this.onTap,
   });
 
   final ui.Image? image;
   final bool selected;
   final double width;
-  final DateTime date;
-  final String? fontFamily;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final img = image;
     return Semantics(
       button: true,
@@ -1787,73 +1937,180 @@ class _MyBackdropThumb extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: selected ? scheme.primary : Colors.transparent,
-              width: 2.5,
-            ),
-          ),
-          child: SizedBox(
-            key: const Key('photobooth-frame-my-image'),
-            width: width,
-            height: width * 3,
-            child: img == null
-                ? DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: scheme.primary.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                          color: scheme.primary.withValues(alpha: 0.55),
-                          width: 1.2),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
+        child: _TileFrame(
+          width: width,
+          selected: selected,
+          child: img == null
+              ? const ColoredBox(
+                  color: Colors.white,
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Padding(
+                        padding: EdgeInsets.all(4),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(Icons.add_photo_alternate_rounded,
-                                color: scheme.primary, size: 22),
-                            const SizedBox(height: 4),
-                            Text('내\n이미지',
-                                textAlign: TextAlign.center,
+                                color: BoothColors.red, size: 22),
+                            SizedBox(height: 2),
+                            Text('내 이미지',
                                 style: TextStyle(
-                                    color: scheme.primary,
-                                    fontSize: 11,
-                                    height: 1.15,
+                                    color: BoothColors.red,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w700)),
                           ],
                         ),
                       ),
                     ),
-                  )
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: _MyBackdropPainter(img, date, fontFamily),
+                  ),
+                )
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RawImage(image: img, fit: BoxFit.cover),
+                    if (selected)
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: Container(
+                          margin: const EdgeInsets.all(5),
+                          padding: const EdgeInsets.all(3),
+                          decoration: const BoxDecoration(
+                              color: BoothColors.red, shape: BoxShape.circle),
+                          child: const Icon(Icons.edit_rounded,
+                              size: 12, color: BoothColors.onRed),
                         ),
                       ),
-                      if (selected)
-                        Align(
-                          alignment: Alignment.topRight,
-                          child: Container(
-                            margin: const EdgeInsets.all(2),
-                            padding: const EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                                color: scheme.primary, shape: BoxShape.circle),
-                            child: Icon(Icons.edit_rounded,
-                                size: 11, color: scheme.onPrimary),
-                          ),
-                        ),
-                    ],
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 색 견본: 바탕(왼쪽 위)과 무늬(오른쪽 아래)를 사선으로 나누고 보조색 점.
+class _PaletteSwatch extends StatelessWidget {
+  const _PaletteSwatch({
+    super.key,
+    required this.palette,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final BoothPalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${palette.label} 색',
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 26,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 46,
+          height: 46,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+                color: selected ? BoothColors.red : BoothColors.line,
+                width: selected ? 2.6 : 1.2),
+          ),
+          child: CustomPaint(painter: _PaletteSwatchPainter(palette)),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaletteSwatchPainter extends CustomPainter {
+  _PaletteSwatchPainter(this.palette);
+  final BoothPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Offset.zero & size;
+    canvas.save();
+    canvas.clipPath(Path()..addOval(r));
+    canvas.drawRect(r, Paint()..color = palette.base);
+    canvas.drawPath(
+        Path()
+          ..moveTo(r.right, r.top)
+          ..lineTo(r.right, r.bottom)
+          ..lineTo(r.left, r.bottom)
+          ..close(),
+        Paint()..color = palette.motif);
+    canvas.drawCircle(
+        r.center, size.width * 0.14, Paint()..color = palette.accent);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PaletteSwatchPainter old) => old.palette != palette;
+}
+
+/// 출력 형식 칩. 안에 형식 비율대로 작은 그림(스트립 자리 표시)을 그린다.
+class _FormatChip extends StatelessWidget {
+  const _FormatChip({
+    super.key,
+    required this.format,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final StripFormat format;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? BoothColors.onRed : BoothColors.ink;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${format.label} 형식',
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? BoothColors.red : Colors.white,
+        shape: StadiumBorder(
+            side: BorderSide(
+                color: selected ? BoothColors.red : BoothColors.line,
+                width: 1.4)),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          child: SizedBox(
+            height: 46,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 16,
+                    height: 22,
+                    child: CustomPaint(painter: _FormatIconPainter(format, fg)),
                   ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(format.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: fg,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -1861,81 +2118,36 @@ class _MyBackdropThumb extends StatelessWidget {
   }
 }
 
-class _MyBackdropPainter extends CustomPainter {
-  _MyBackdropPainter(this.image, this.date, this.fontFamily);
-
-  final ui.Image image;
-  final DateTime date;
-  final String? fontFamily;
+class _FormatIconPainter extends CustomPainter {
+  _FormatIconPainter(this.format, this.color);
+  final StripFormat format;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.clipRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
-    canvas.scale(size.width / StripLayout.width);
-    paintStrip(canvas,
-        frame: XmasFrame.values.first,
-        date: date,
-        fontFamily: fontFamily,
-        backdrop: image);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_MyBackdropPainter old) =>
-      !identical(old.image, image) ||
-      old.date != date ||
-      old.fontFamily != fontFamily;
-}
-
-/// 배경지 썸네일. 같은 배경지는 한 번 그린 Picture를 다시 쓴다(크레용 결처럼
-/// 경로 계산이 많은 장식을 썸네일 일곱 장이 매번 다시 계산하지 않게).
-class _StripPreviewPainter extends CustomPainter {
-  _StripPreviewPainter(this.frame, this.date, this.fontFamily);
-
-  final XmasFrame frame;
-  final DateTime date;
-  final String? fontFamily;
-
-  static final Map<XmasFrame, ui.Picture> _cache = {};
-  static String? _cacheKey;
-
-  /// 포토부스를 나가면 썸네일 Picture를 놓아준다.
-  static void clearCache() {
-    for (final p in _cache.values) {
-      p.dispose();
+    final fs = format.size;
+    final k = math.min(size.width / fs.width, size.height / fs.height);
+    final outer = Rect.fromCenter(
+        center: size.center(Offset.zero),
+        width: fs.width * k,
+        height: fs.height * k);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(outer, const Radius.circular(2)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..color = color);
+    final fill = Paint()..color = color;
+    for (final p in format.papers) {
+      final r = p.paper;
+      canvas.drawRect(
+          Rect.fromLTWH(outer.left + r.left * k, outer.top + r.top * k,
+              r.width * k, r.height * k),
+          fill);
     }
-    _cache.clear();
-    _cacheKey = null;
-  }
-
-  ui.Picture _picture() {
-    final key = '${stripDateLabel(date)}|$fontFamily';
-    if (key != _cacheKey) {
-      clearCache();
-      _cacheKey = key;
-    }
-    return _cache.putIfAbsent(frame, () {
-      final recorder = ui.PictureRecorder();
-      // 썸네일은 배경지 견본이라 문구는 기본 문구로 고정한다.
-      paintStrip(Canvas(recorder),
-          frame: frame, date: date, fontFamily: fontFamily);
-      return recorder.endRecording();
-    });
   }
 
   @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.clipRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
-    canvas.scale(size.width / StripLayout.width);
-    canvas.drawPicture(_picture());
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_StripPreviewPainter old) =>
-      old.frame != frame || old.date != date || old.fontFamily != fontFamily;
+  bool shouldRepaint(_FormatIconPainter old) =>
+      old.format != format || old.color != color;
 }
