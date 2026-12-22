@@ -1,28 +1,48 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/playground/play_art.dart';
+import '../../../shared/playground/plays.dart';
 import 'bubbles/chat_bubble.dart' show bubbleRadius;
 import 'create_room_dialog.dart';
 
-/// 방을 고르지 않았을 때 보이는 로비. 네 진입점을 채팅방 말풍선 모양 타일로 쌓는다.
-/// 폰에서는 채팅방처럼 아래(엄지 쪽)에 붙이고, 넓은 화면에서는 가운데에 둔다.
+/// 방을 고르지 않았을 때 보이는 로비. 네 놀거리를 같은 크기 카드 2x2로 놓는다.
+/// 폰에서는 엄지가 닿는 아래쪽에 붙이고, 넓은 화면에서는 가운데에 둔다.
 class LobbyPlaceholder extends StatelessWidget {
   const LobbyPlaceholder({super.key});
 
-  // 아이콘 색은 로그인 화면 마을 그림(파란 지붕, 빨간 지붕, 잔디)에서 가져왔다.
-  static const _dungeonColor = Color(0xFFE85C50);
-  static const _ledgerColor = Color(0xFF4E9A6C);
-  // 크리스마스 네컷 프레임의 전구에서 가져온 금빛.
-  static const _photoboothColor = Color(0xFFD9962B);
+  void _open(BuildContext context, Play play) {
+    final route = play.route;
+    if (route == null) {
+      showDialog(context: context, builder: (_) => const CreateRoomDialog());
+    } else {
+      context.push(route);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final palette = ChatPalette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     // chat_page의 isWide(768)와 같은 기준: 사이드바 없이 로비만 보이는 화면이면 아래로 붙인다.
     final compact = MediaQuery.sizeOf(context).width < 768;
     return LayoutBuilder(builder: (context, c) {
       const vPad = 24.0;
+      const gap = 10.0;
+      final gridWidth = (c.maxWidth - 32).clamp(0.0, 560.0);
+      final cardWidth = (gridWidth - gap) / 2;
+      final artHeight = (cardWidth * 0.42).clamp(64.0, 112.0);
+      // 위쪽에 남는 자리가 넉넉하면 로그인 화면과 같은 광장 그림을 얹는다(낮은 화면에서는 뺀다).
+      final scale = MediaQuery.textScalerOf(context);
+      final cardHeight = artHeight + 33 + scale.scale(16) * 1.5 + scale.scale(13) * 1.35 * 2;
+      final contentHeight = 72 + cardHeight * 2 + gap;
+      final sceneWidth = gridWidth.clamp(0.0, 360.0);
+      final showScene =
+          c.maxHeight - vPad * 2 >= contentHeight + sceneWidth / 2 + 40;
+      Widget cardFor(Play p) => Expanded(
+            child: _PlayCard(
+                play: p, artHeight: artHeight, onTap: () => _open(context, p)),
+          );
       return SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: vPad),
         child: ConstrainedBox(
@@ -31,73 +51,54 @@ class LobbyPlaceholder extends StatelessWidget {
           child: Align(
             alignment: compact ? Alignment.bottomCenter : Alignment.center,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+              constraints: const BoxConstraints(maxWidth: 560),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: palette.pill,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text('아직 들어간 방이 없어요',
-                          style:
-                              TextStyle(color: palette.onPill, fontSize: 12)),
+                  if (showScene) ...[
+                    Center(
+                      child: SizedBox(width: sceneWidth, child: const PlazaScene()),
                     ),
-                  ),
-                  const SizedBox(height: 20),
+                    const SizedBox(height: 12),
+                  ],
                   Padding(
                     padding: const EdgeInsets.only(left: 4),
-                    child: Text(
-                      '오늘은 뭐 할까요?',
-                      style: TextStyle(
-                        color: colorScheme.onSurface,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '오늘은 뭐 하고 놀까요?',
+                          style: TextStyle(
+                            color: colorScheme.onSurface,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '친구를 불러 같이 하는 놀거리 네 가지예요',
+                          style: TextStyle(
+                            color: dark ? AppColors.darkTextSoft : AppColors.muted,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 14),
-                  _EntryTile(
-                    icon: Icons.add_comment_rounded,
-                    iconColor: AppColors.blueDeep,
-                    title: '새 채팅방 만들기',
-                    subtitle: '방을 열고 친구를 불러 바로 떠들어요',
-                    primary: true,
-                    onTap: () => showDialog(
-                      context: context,
-                      builder: (_) => const CreateRoomDialog(),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _EntryTile(
-                    icon: Icons.castle_rounded,
-                    iconColor: _dungeonColor,
-                    title: '위키 던전',
-                    subtitle: '문제를 풀면서 건물 8개를 졸업해요',
-                    onTap: () => context.push('/world'),
-                  ),
-                  const SizedBox(height: 8),
-                  _EntryTile(
-                    icon: Icons.account_balance_wallet_rounded,
-                    iconColor: _ledgerColor,
-                    title: '공동 장부',
-                    subtitle: '누가 무엇을 냈는지 둘이 같이 봐요',
-                    onTap: () => context.push('/ledger'),
-                  ),
-                  const SizedBox(height: 8),
-                  _EntryTile(
-                    icon: Icons.photo_camera_front_rounded,
-                    iconColor: _photoboothColor,
-                    title: '크리스마스 네컷',
-                    subtitle: '폰 하나로 둘이 네 장 찍고 크리스마스 프레임으로 저장해요',
-                    onTap: () => context.push('/photobooth'),
-                  ),
+                  Row(children: [
+                    cardFor(Play.chat),
+                    const SizedBox(width: gap),
+                    cardFor(Play.dungeon),
+                  ]),
+                  const SizedBox(height: gap),
+                  Row(children: [
+                    cardFor(Play.ledger),
+                    const SizedBox(width: gap),
+                    cardFor(Play.photobooth),
+                  ]),
                 ],
               ),
             ),
@@ -108,31 +109,27 @@ class LobbyPlaceholder extends StatelessWidget {
   }
 }
 
-class _EntryTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool primary;
+class _PlayCard extends StatelessWidget {
+  final Play play;
+  final double artHeight;
   final VoidCallback onTap;
 
-  const _EntryTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.primary = false,
-  });
+  const _PlayCard({required this.play, required this.artHeight, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final palette = ChatPalette.of(context);
+    final brightness = Theme.of(context).brightness;
+    final dark = brightness == Brightness.dark;
+    final accent = play.accent(brightness);
+    // 채팅방의 상대 말풍선과 같은 모양·색(왼쪽 위만 뾰족).
     final radius = bubbleRadius(isMine: false, isFirstInGroup: true);
-    // 만들기는 내 말풍선 색, 나머지는 상대 말풍선 색. 채팅방과 같은 두 색만 쓴다.
-    final bg = primary ? palette.myBubble : palette.otherBubble;
-    final fg = primary ? palette.onMyBubble : palette.onOtherBubble;
-    final sub = primary ? palette.onMyBubble.withAlpha(180) : palette.meta;
+    const blurbSize = 13.0;
+    const blurbHeight = 1.35;
+    // 설명은 늘 두 줄 자리를 잡아 네 카드 높이를 맞춘다.
+    final blurbBox =
+        MediaQuery.textScalerOf(context).scale(blurbSize) * blurbHeight * 2;
+    final badge = play.badge;
     return MergeSemantics(
       child: Semantics(
         container: true,
@@ -148,51 +145,96 @@ class _EntryTile extends StatelessWidget {
             ],
           ),
           child: Material(
-            color: bg,
+            color: palette.otherBubble,
             borderRadius: radius,
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
-                child: Row(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Container(
-                      width: 40,
-                      height: 40,
+                      height: artHeight,
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: primary
-                            ? Colors.white.withAlpha(170)
-                            : iconColor.withAlpha(30),
+                        color: accent.withAlpha(dark ? 40 : 28),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Icon(icon, size: 21, color: iconColor),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Stack(
                         children: [
-                          Text(title,
-                              style: TextStyle(
-                                  color: fg,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 2),
-                          Text(subtitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: sub, fontSize: 13, height: 1.35)),
+                          Positioned.fill(
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: PlayMotif(play),
+                            ),
+                          ),
+                          if (badge != null)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              // 스크린리더는 배지를 설명 뒤에 읽는다(아래 Semantics).
+                              child: ExcludeSemantics(child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: play.color,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badge,
+                                  style: const TextStyle(
+                                      color: Color(0xFFFFF8EC),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                              )),
+                            ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      primary ? Icons.add_rounded : Icons.chevron_right_rounded,
-                      color: primary ? fg : palette.meta,
-                      size: 22,
+                    const SizedBox(height: 10),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(
+                        children: [
+                          Icon(play.icon, size: 17, color: accent),
+                          const SizedBox(width: 5),
+                          // 글자를 키운 좁은 폰에서도 이름이 잘리지 않게 줄여서 맞춘다.
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                play.title,
+                                maxLines: 1,
+                                style: TextStyle(
+                                    color: palette.onOtherBubble,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(height: 3),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: SizedBox(
+                        height: blurbBox,
+                        child: Text(
+                          play.blurb,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: dark ? AppColors.darkTextSoft : AppColors.muted,
+                              fontSize: blurbSize,
+                              height: blurbHeight),
+                        ),
+                      ),
+                    ),
+                    if (badge != null) Semantics(label: badge),
                   ],
                 ),
               ),

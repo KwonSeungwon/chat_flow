@@ -35,6 +35,9 @@ Widget _app() {
       GoRoute(
           path: '/ledger',
           builder: (_, __) => const Scaffold(body: Text('LEDGER PAGE'))),
+      GoRoute(
+          path: '/photobooth',
+          builder: (_, __) => const Scaffold(body: Text('PHOTOBOOTH PAGE'))),
     ],
   );
   return ProviderScope(child: MaterialApp.router(routerConfig: router));
@@ -74,7 +77,7 @@ void main() {
     expect(find.text('LEDGER PAGE'), findsOneWidget);
   });
 
-  testWidgets('wide AppBar "월드" icon opens /world', (tester) async {
+  testWidgets('wide AppBar "위키 던전" icon opens /world', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -91,7 +94,7 @@ void main() {
 
     await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('월드'));
+    await tester.tap(find.byTooltip('위키 던전'));
     await tester.pumpAndSettle();
     expect(find.text('WORLD PAGE'), findsOneWidget);
   });
@@ -116,5 +119,27 @@ void main() {
     await tester.tap(find.byTooltip('공동 장부'));
     await tester.pumpAndSettle();
     expect(find.text('LEDGER PAGE'), findsOneWidget);
+  });
+
+  testWidgets('wide AppBar "크리스마스 네컷" icon opens /photobooth', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // 사이드바 헤더(기존 코드)가 테스트 글꼴에서 넘친다. 그 넘침만 무시한다.
+    final original = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('overflowed') &&
+          details.toString().contains('sidebar_header.dart')) {
+        return;
+      }
+      original?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = original);
+
+    await tester.pumpWidget(_app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('크리스마스 네컷'));
+    await tester.pumpAndSettle();
+    expect(find.text('PHOTOBOOTH PAGE'), findsOneWidget);
   });
 }

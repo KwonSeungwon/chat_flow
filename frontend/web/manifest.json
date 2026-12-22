@@ -6,7 +6,7 @@
   "display": "standalone",
   "background_color": "#EEF4FF",
   "theme_color": "#EEF4FF",
-  "description": "채팅하고 같이 던전 깨는 Gossiplog",
+  "description": "친구랑 수다 떨고 던전 깨고 장부 쓰고 네컷 찍는 놀이터",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [
