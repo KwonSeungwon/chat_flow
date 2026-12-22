@@ -142,6 +142,39 @@ void main() {
     }
   });
 
+  test('그림 패턴은 넓은 영역의 네 모서리까지 빈틈없이 깔린다', () async {
+    const w = 1200, h = 1200;
+    for (final p in _illustrated) {
+      const c = BoothPalette.navy;
+      final d = await _render(w, h, (canvas) {
+        paintPattern(canvas, const Rect.fromLTWH(0, 0, 1200, 1200), p, c,
+            unit: 0.22);
+      });
+      double share(int x0, int y0, int x1, int y1) {
+        var hit = 0, all = 0;
+        for (var y = y0; y < y1; y += 2) {
+          for (var x = x0; x < x1; x += 2) {
+            if (_dist(_at(d, w, x, y), c.base) > 0.3) hit++;
+            all++;
+          }
+        }
+        return hit / all;
+      }
+
+      // 가장자리 띠(80px)마다 그림이 전체와 비슷한 비율로 깔린다(띠가 비거나 성기면 실패).
+      final whole = share(0, 0, w, h);
+      for (final (name, r) in [
+        ('위', (0, 0, w, 80)),
+        ('아래', (0, h - 80, w, h)),
+        ('왼쪽', (0, 0, 80, h)),
+        ('오른쪽', (w - 80, 0, w, h)),
+      ]) {
+        expect(share(r.$1, r.$2, r.$3, r.$4), greaterThan(whole * 0.75),
+            reason: '${p.label} $name 띠');
+      }
+    }
+  });
+
   // 눈으로 확인할 견본. XMAS_PREVIEW_DIR가 있을 때만 쓴다.
   final outDir = Platform.environment['XMAS_PREVIEW_DIR'];
   test('패턴 견본 PNG 저장', skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null,

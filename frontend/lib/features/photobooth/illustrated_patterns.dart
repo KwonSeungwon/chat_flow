@@ -26,7 +26,7 @@ void paintCrayonPattern(Canvas canvas, Rect area, BoothPalette p, double unit) {
 }
 
 /// [paintTile]이 그린 [tile] 크기 그림 하나를 녹화해 [area]를 덮는다(줄마다 반 칸 엇갈림).
-/// 타일 밖으로 조금 삐져나온 그림도 이웃 타일 자리에서 이어 보이게 한 줄·한 칸 앞에서 시작한다.
+/// 타일 그림은 모두 타일 사각형 안에 있어서 [area]에 걸치는 타일만 그린다.
 void _tiled(Canvas canvas, Rect area, Size tile, double unit,
     void Function(Canvas canvas) paintTile) {
   final recorder = ui.PictureRecorder();
@@ -34,9 +34,9 @@ void _tiled(Canvas canvas, Rect area, Size tile, double unit,
   final picture = recorder.endRecording();
   final tw = tile.width * unit, th = tile.height * unit;
   var row = 0;
-  for (var y = area.top - th; y < area.bottom + th; y += th, row++) {
+  for (var y = area.top; y < area.bottom; y += th, row++) {
     final dx = row.isOdd ? tw / 2 : 0.0;
-    for (var x = area.left - tw - dx; x < area.right + tw; x += tw) {
+    for (var x = area.left - dx; x < area.right; x += tw) {
       canvas.save();
       canvas.translate(x, y);
       canvas.scale(unit);
