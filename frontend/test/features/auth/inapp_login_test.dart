@@ -94,35 +94,37 @@ void main() {
   }
 
   group('인앱 브라우저(Instagram iOS)', () {
-    testWidgets('로그인·회원가입 탭 모두에 안내 배너가 보인다', (tester) async {
+    testWidgets('로그인 화면엔 배너가 없다(전체 화면 안내가 앱 진입에서 맡는다)', (tester) async {
       await pump(tester, isWeb: true, ua: _instagramIos);
-      expect(find.byKey(const Key('inapp-banner')), findsOneWidget);
-      expect(find.textContaining('구글 로그인이 막혀요'), findsOneWidget);
-
+      expect(find.byKey(const Key('inapp-banner')), findsNothing);
       await tester.tap(find.text('회원가입').first);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('inapp-banner')), findsOneWidget);
+      expect(find.byKey(const Key('inapp-banner')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('외부 브라우저로 열기는 추적 파라미터를 뺀 x-safari-https 주소로 이동한다',
+    testWidgets('시트의 외부 브라우저로 열기는 추적 파라미터를 뺀 x-safari-https 주소로 이동한다',
         (tester) async {
       await pump(tester, isWeb: true, ua: _instagramIos);
+      await tapVisible(tester, find.text('Google 계정으로 계속하기'));
       await tapVisible(
           tester,
           find.descendant(
-              of: find.byKey(const Key('inapp-banner')),
+              of: find.byKey(const Key('inapp-sheet')),
               matching: find.text('외부 브라우저로 열기')));
       expect(navigated, ['x-safari-https://app.gossiplog.com/#/login']);
     });
 
-    testWidgets('링크 복사는 추적 파라미터를 뺀 https 주소를 복사한다', (tester) async {
+    testWidgets('시트의 링크 복사는 추적 파라미터를 뺀 https 주소를 복사하고 시트를 닫는다',
+        (tester) async {
       await pump(tester, isWeb: true, ua: _instagramIos);
+      await tapVisible(tester, find.text('Google 계정으로 계속하기'));
       await tapVisible(
           tester,
           find.descendant(
-              of: find.byKey(const Key('inapp-banner')), matching: find.text('링크 복사')));
+              of: find.byKey(const Key('inapp-sheet')), matching: find.text('링크 복사')));
       expect(copied, 'https://app.gossiplog.com/#/login');
+      expect(find.byKey(const Key('inapp-sheet')), findsNothing);
       expect(find.text('링크를 복사했어요'), findsOneWidget);
     });
 

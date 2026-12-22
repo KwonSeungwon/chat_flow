@@ -18,6 +18,7 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/font_scale_provider.dart';
 import 'core/theme/theme_provider.dart';
 import 'features/auth/auth_provider.dart';
+import 'features/auth/inapp_gate.dart';
 import 'features/chat/chat_rooms_provider.dart';
 import 'features/chat/state/room_update_listener.dart';
 import 'firebase_options.dart';
@@ -165,8 +166,10 @@ class GossiplogApp extends ConsumerWidget {
             data: MediaQuery.of(context).copyWith(
               textScaler: TextScaler.linear(fontScale.factor),
             ),
+            // 인앱 브라우저로 처음 열면 어느 경로든 외부 브라우저로 보낸다(로그인 상태와 무관).
             child: AppShortcuts(
-                child: AuthHydrationGate(child: child ?? const SizedBox())),
+                child: InAppBrowserGate(
+                    child: AuthHydrationGate(child: child ?? const SizedBox()))),
           );
         },
       ),

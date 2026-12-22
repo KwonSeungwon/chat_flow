@@ -248,23 +248,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (env.inApp.isInApp) ...[
-              Container(
-                key: const Key('inapp-banner'),
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF6E5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFF5D9A6)),
-                ),
-                child: _InAppNotice(
-                  env: env,
-                  message: '앱 안 브라우저에서는 구글 로그인이 막혀요. '
-                      '아이디로 가입하거나 외부 브라우저에서 열어 주세요.',
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
             _TabToggle(isRegister: _isRegister, onChanged: _switchTab),
             const SizedBox(height: 18),
             if (_isRegister) ...[
@@ -434,13 +417,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 }
 
 // ─────────────────────────────────────────────────────────────────
-// 인앱 브라우저 안내: 배너와 구글 버튼 안내 시트가 같이 쓴다
+// 인앱 브라우저에서 구글 버튼을 누르면 띄우는 안내 시트의 내용
+// (첫 진입의 전체 화면 안내는 inapp_gate.dart가 맡는다)
 // ─────────────────────────────────────────────────────────────────
 class _InAppNotice extends StatelessWidget {
   final BrowserEnv env;
-  final String? title;
+  final String title;
   final String message;
-  const _InAppNotice({required this.env, this.title, required this.message});
+  const _InAppNotice({required this.env, required this.title, required this.message});
 
   @override
   Widget build(BuildContext context) {
@@ -452,12 +436,10 @@ class _InAppNotice extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (title != null) ...[
-          Text(title!,
-              style: const TextStyle(
-                  color: _P.ink, fontSize: 17, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-        ],
+        Text(title,
+            style: const TextStyle(
+                color: _P.ink, fontSize: 17, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
         Text(message, style: const TextStyle(color: _P.ink, fontSize: 14, height: 1.45)),
         const SizedBox(height: 4),
         Text(menuHint, style: const TextStyle(color: _P.muted, fontSize: 12, height: 1.4)),
@@ -479,7 +461,7 @@ class _InAppNotice extends StatelessWidget {
                 await Clipboard.setData(ClipboardData(
                     text: stripTrackingParams(env.currentUrl()).toString()));
                 // 시트에서 복사했으면 시트를 닫아야 아래 스낵바가 가려지지 않는다.
-                if (title != null) navigator.pop();
+                navigator.pop();
                 messenger.showSnackBar(
                     const SnackBar(content: Text('링크를 복사했어요')));
               },

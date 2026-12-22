@@ -118,4 +118,65 @@ void main() {
       expect(externalOpenUrl(b, current), 'x-safari-https://app.gossiplog.com/#/login');
     });
   });
+
+  group('autoRedirectUrl', () {
+    final current = Uri.parse('https://app.gossiplog.com/?fbclid=abc&utm_source=ig#/login');
+    final clean = Uri.encodeComponent('https://app.gossiplog.com/#/login');
+
+    test('안드로이드 인앱은 추적 파라미터를 뺀 크롬 intent로 보낸다', () {
+      for (final ua in [
+        '$_wvBase Instagram 335.0.0.39.93 Android',
+        '$_wvBase [FB_IAB/FB4A;FBAV/468.0.0.55.105;]',
+        '$_wvBase NAVER(inapp; search; 1300; 12.6.1)',
+        _wvBase,
+      ]) {
+        expect(
+            autoRedirectUrl(detectInAppBrowser(ua), current),
+            'intent://app.gossiplog.com/#/login'
+            '#Intent;scheme=https;package=com.android.chrome;'
+            'S.browser_fallback_url=$clean;end',
+            reason: ua);
+      }
+    });
+
+    test('카카오톡은 iOS·안드로이드 모두 openExternal 스킴으로 보낸다', () {
+      for (final ua in ['$_iosBase KAKAOTALK 10.8.5', '$_wvBase;KAKAOTALK 2410850']) {
+        expect(autoRedirectUrl(detectInAppBrowser(ua), current),
+            'kakaotalk://web/openExternal?url=$clean');
+      }
+    });
+
+    test('LINE은 openExternalBrowser=1을 붙인다', () {
+      expect(autoRedirectUrl(detectInAppBrowser('$_iosBase Safari Line/14.9.0'), current),
+          'https://app.gossiplog.com/?openExternalBrowser=1#/login');
+    });
+
+    test('iOS 인스타그램·페이스북·네이버는 자동으로 보내지 않는다', () {
+      for (final ua in [
+        '$_iosBase Instagram 335.0.3.20.98 (iPhone15,2; iOS 17_5)',
+        '$_iosBase [FBAN/FBIOS;FBAV/468.0.0.50.106;]',
+        '$_iosBase NAVER(inapp; search; 2000; 12.6.3; 15PRO)',
+      ]) {
+        expect(autoRedirectUrl(detectInAppBrowser(ua), current), isNull, reason: ua);
+      }
+    });
+
+    test('일반 브라우저는 보내지 않는다', () {
+      expect(
+          autoRedirectUrl(
+              detectInAppBrowser('$_iosBase Version/17.5 Mobile/15E148 Safari/604.1'), current),
+          isNull);
+    });
+  });
+
+  group('browserOpenUrl', () {
+    final current = Uri.parse('https://app.gossiplog.com/?igshid=x#/world');
+
+    test('iOS는 x-safari-https, 안드로이드는 크롬 intent, 그 밖은 없음', () {
+      expect(browserOpenUrl(UaPlatform.ios, current), 'x-safari-https://app.gossiplog.com/#/world');
+      expect(browserOpenUrl(UaPlatform.android, current),
+          startsWith('intent://app.gossiplog.com/#/world#Intent;scheme=https;'));
+      expect(browserOpenUrl(UaPlatform.other, current), isNull);
+    });
+  });
 }

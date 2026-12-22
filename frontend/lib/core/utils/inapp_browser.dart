@@ -85,10 +85,32 @@ String externalOpenUrl(InAppBrowser browser, Uri current) {
       'openExternalBrowser': '1',
     }).toString();
   }
-  final rest = clean.substring(clean.indexOf('://') + 3);
-  if (browser.platform == UaPlatform.android) {
-    return 'intent://$rest#Intent;scheme=https;package=com.android.chrome;'
-        'S.browser_fallback_url=${Uri.encodeComponent(clean)};end';
+  return browserOpenUrl(browser.platform, cleanUri) ?? 'x-safari-https://${_hostAndRest(clean)}';
+}
+
+String _hostAndRest(String url) => url.substring(url.indexOf('://') + 3);
+
+/// 앱 종류와 상관없이 기기 기본 브라우저로 여는 주소. iOS는 Safari(x-safari-https, iOS 17+),
+/// 안드로이드는 크롬 intent(크롬이 없으면 fallback 주소로 돌아온다). 그 밖은 방법이 없어 null.
+String? browserOpenUrl(UaPlatform platform, Uri current) {
+  final clean = stripTrackingParams(current).toString();
+  final rest = _hostAndRest(clean);
+  return switch (platform) {
+    UaPlatform.android => 'intent://$rest#Intent;scheme=https;package=com.android.chrome;'
+        'S.browser_fallback_url=${Uri.encodeComponent(clean)};end',
+    UaPlatform.ios => 'x-safari-https://$rest',
+    UaPlatform.other => null,
+  };
+}
+
+/// 첫 로드에 사용자 조작 없이 보낼 주소. 카카오톡·LINE은 자체 방식, 안드로이드 인앱은 크롬 intent.
+/// iOS 인스타그램·페이스북·네이버 등은 자동으로 밖으로 보낼 방법이 없어 null(전체 화면 안내로 간다).
+String? autoRedirectUrl(InAppBrowser browser, Uri current) {
+  if (!browser.isInApp) return null;
+  if (browser.kind == InAppKind.kakaotalk ||
+      browser.kind == InAppKind.line ||
+      browser.platform == UaPlatform.android) {
+    return externalOpenUrl(browser, current);
   }
-  return 'x-safari-https://$rest';
+  return null;
 }
