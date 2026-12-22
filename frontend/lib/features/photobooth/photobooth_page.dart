@@ -31,6 +31,7 @@ bool isWideBooth(Size size) => size.shortestSide >= 600 || size.width >= 900;
 
 /// 촬영 화면의 색. 배경지는 찍은 뒤에 고르므로 촬영 화면은 첫 배경지 톤으로 고정한다.
 const _boothTone = XmasFrame.snowNight;
+
 class PhotoboothPage extends ConsumerStatefulWidget {
   const PhotoboothPage({super.key});
 
@@ -817,7 +818,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           final previewWidth = math.max(
               120.0,
               math.min(math.min(c.maxWidth - 32, 560.0),
-                  (c.maxHeight - 290) * 4 / 3));
+                  (c.maxHeight - 340) * 4 / 3));
           return Center(
             child: SizedBox(
               width: previewWidth,
@@ -831,21 +832,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   filters,
                   const SizedBox(height: 4),
                   Expanded(child: _status(f)),
-                  // 폰: 셔터를 가운데에 두고 왼쪽에 타이머.
-                  if (_cam == _Cam.ready)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: FittedBox(
-                                fit: BoxFit.scaleDown, child: _timerPicker(f)),
-                          ),
-                        ),
-                        _shutter(f),
-                        const Expanded(child: SizedBox()),
-                      ],
-                    ),
+                  // 폰: 셔터 바로 위 가운데에 타이머.
+                  if (_cam == _Cam.ready) ...[
+                    FittedBox(fit: BoxFit.scaleDown, child: _timerPicker(f)),
+                    const SizedBox(height: 10),
+                    _shutter(f),
+                  ],
                   const SizedBox(height: 16),
                 ],
               ),
@@ -1348,29 +1340,41 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             ],
           ),
         ),
-        SizedBox(
-          height: thumbWidth * 3 + ring * 2,
-          // 일곱 장뿐이라 한 번에 만든다(화면 밖 썸네일도 접근성 트리에 남는다).
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final f in XmasFrame.values) ...[
-                  if (f != XmasFrame.values.first) const SizedBox(width: 6),
-                  _FrameThumb(
-                    frame: f,
-                    selected: f == _frame,
-                    width: thumbWidth,
-                    date: date,
-                    fontFamily: fontFamily,
-                    caption: _stripStyle.caption,
-                    onTap: () => _changeResultFrame(f),
-                  ),
+        LayoutBuilder(builder: (context, c) {
+          // 넘겨 볼 수 있다는 걸 알 수 있게, 다 들어가지 않으면 마지막 썸네일이
+          // 반쯤 걸리도록 크기를 맞춘다.
+          const gap = 6.0;
+          const slot = ring * 2 + gap;
+          final n = XmasFrame.values.length;
+          var w = thumbWidth;
+          final fits = ((c.maxWidth + gap) / (w + slot)).floor();
+          if (fits < n) {
+            w = math.max(32.0, c.maxWidth / (fits + 0.5) - slot);
+          }
+          return SizedBox(
+            height: w * 3 + ring * 2,
+            // 일곱 장뿐이라 한 번에 만든다(화면 밖 썸네일도 접근성 트리에 남는다).
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final f in XmasFrame.values) ...[
+                    if (f != XmasFrame.values.first) const SizedBox(width: gap),
+                    _FrameThumb(
+                      frame: f,
+                      selected: f == _frame,
+                      width: w,
+                      date: date,
+                      fontFamily: fontFamily,
+                      caption: _stripStyle.caption,
+                      onTap: () => _changeResultFrame(f),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        }),
       ],
     );
   }
