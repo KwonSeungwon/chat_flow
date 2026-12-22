@@ -91,7 +91,7 @@
 - v4(2026-12-22, 같은 브랜치): 내 이미지 스티커 e818d66, 내 이미지 배경지 ca9a1e2, 얼굴 바깥쪽 배치 8d39d48, 리뷰 반영(얼굴 찾는 동안 붙이는 이미지 보호, 읽는 동안 배경지 잠금, clone 실패 시 정리). 캡처 `scratchpad/v4/`(Chrome 가짜 웹캠은 도형으로 그린 장면 `drawn.y4m`, 고른 이미지도 도형·그라데이션). 테스트용 실존 인물 사진(`face.y4m`)은 이번부터 쓰지 않는다.
 - 실기기 확인 필요: Android에서 file_picker 단일 선택 스트림 읽기와 큰 PNG 디코드 속도, iPhone Safari에서 HEIC 대신 JPEG로 넘겨 주는지(사진 앱 선택 시).
 
-- v5(2026-12-22, `feature/photobooth-knit`): 패턴×색 56eb6b6, 종이 스트립·형식 3종·메모·결과 패널 c0fb052, 8장→4장 고르기 193f761, 화면 다듬기·화면 읽기 누르기 동작 8fc9a41. 전체 flutter test 974개 통과, web release·apk(arm64, 57.7MB) 빌드 성공. 캡처 `scratchpad/v5/`(Chrome 가짜 웹캠 `drawn.y4m`, 폰 390x844·390x664, iPad 세로/가로): 촬영·카운트다운·고르기·크게 보기·결과(스토리, 타탄×네이비 한 줄), 저장 PNG 3종(`save-story/strip/twin.png`), 패턴 견본(`patterns.png`), 합성 견본(`format-*.png`, `story-*.png`).
+- v5(2026-12-22, `feature/photobooth-knit`): 패턴×색 56eb6b6, 종이 스트립·형식 3종·메모·결과 패널 6288253, 8장→4장 고르기 193f761, 화면 다듬기·화면 읽기 누르기 동작 8fc9a41. 전체 flutter test 974개 통과, web release·apk(arm64, 57.7MB) 빌드 성공. 캡처 `scratchpad/v5/`(Chrome 가짜 웹캠 `drawn.y4m`, 폰 390x844·390x664, iPad 세로/가로): 촬영·카운트다운·고르기·크게 보기·결과(스토리, 타탄×네이비 한 줄), 저장 PNG 3종(`save-story/strip/twin.png`), 패턴 견본(`patterns.png`), 합성 견본(`format-*.png`, `story-*.png`).
 - 캡처용 임시 진입점 `lib/zz_booth_preview_main.dart`는 커밋하지 않는다(scratchpad에 보관).
 - 실기기 확인 필요: 폰에서 8장 원본(각 1~3MB JPEG)을 들고 고르기 썸네일 8장 디코드할 때 메모리·속도, 2400x3600 노르딕 니트 합성 시간(코 약 1.3만 개를 Path 몇 개로 그린다).
 - 카메라 없음 경로는 파일당 30MB 상한만 있고 8장 합계 상한은 없다(최악 240MB를 메모리에 읽는다). 필요하면 합계 상한을 둔다(미적용).
