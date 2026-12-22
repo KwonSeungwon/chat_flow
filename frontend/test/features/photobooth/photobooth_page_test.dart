@@ -886,6 +886,70 @@ void main() {
       expect(badge(tester, 7), isNull);
     });
 
+    testWidgets('다시 고른 사진을 합성하는 동안에는 사진 다시 고르기를 누를 수 없다(칸 순서가 어긋나지 않게)',
+        (tester) async {
+      await toPick(tester);
+      await pickAndFinish(tester, [0, 1, 2, 3]);
+      await tap(tester, find.text('사진 다시 고르기'));
+      await tester.pump();
+      await tap(tester, takeTile(0));
+      await tester.pump();
+      await tap(tester, takeTile(6));
+      await tester.pump();
+      composeHolds = [];
+      await tap(tester, pickDone);
+      await tester.pump();
+      final repick = tester.widget<BoothSecondaryButton>(
+          find.byKey(const Key('photobooth-repick')));
+      expect(repick.onPressed, isNull);
+      composeHolds!.single.complete(Uint8List.fromList([..._png, 99]));
+      await tester.pump();
+      await tester.pump();
+      await tap(tester, find.text('사진 다시 고르기'));
+      await tester.pump();
+      expect([
+        for (var i = 0; i < 8; i++) badge(tester, i)
+      ], [
+        null,
+        '1',
+        '2',
+        '3',
+        null,
+        null,
+        '4',
+        null
+      ], reason: '칸에 들어간 사진과 같은 순서가 골라져 있다');
+    });
+
+    testWidgets('고르는 동안 밀린 문구 합성이 실패해도 고르던 선택은 그대로다', (tester) async {
+      await toPick(tester);
+      await pickAndFinish(tester, [0, 1, 2, 3]);
+      await tester.enterText(
+          find.byKey(const Key('photobooth-caption')), '둘이서');
+      await tester.pump();
+      composeHolds = [];
+      await tap(tester, find.text('사진 다시 고르기'));
+      await tester.pump();
+      await tap(tester, takeTile(2));
+      await tester.pump();
+      composeHolds!.single.completeError(StateError('decode'));
+      await tester.pump();
+      await tester.pump();
+      expect([for (var i = 0; i < 4; i++) badge(tester, i)],
+          ['1', '2', null, '3']);
+    });
+
+    testWidgets('아주 긴 사진도 고르기 썸네일은 긴 쪽 480 안으로 디코드한다', (tester) async {
+      await toPick(tester);
+      final provider = tester
+          .widget<Image>(
+              find.descendant(of: takeTile(0), matching: find.byType(Image)))
+          .image as ResizeImage;
+      expect(provider.width, lessThanOrEqualTo(480));
+      expect(provider.height, lessThanOrEqualTo(480));
+      expect(provider.policy, ResizeImagePolicy.fit);
+    });
+
     testWidgets('정확히 네 장(카메라 없음)이면 사진 다시 고르기가 없다', (tester) async {
       makeCamera = () => FakeCamera(initError: StateError('NotAllowedError'));
       await pump(tester);
@@ -2449,6 +2513,30 @@ void main() {
       final moved = composed.last.style.stickers.single;
       expect(moved.center.dx, lessThan(placed.center.dx));
       expect(moved.center.dy, greaterThan(placed.center.dy));
+    });
+
+    testWidgets('폰에서 키보드를 띄워도 결과 화면이 넘치지 않고 입력칸이 보인다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final caption = find.byKey(const Key('photobooth-caption'));
+      await tester.ensureVisible(caption);
+      await tester.pump();
+      final r = tester.getRect(caption);
+      expect(r.bottom, lessThanOrEqualTo(844 - 336));
+      expect(r.height, greaterThan(40));
+    });
+
+    testWidgets('가로로 든 폰(844x390)에서도 결과 화면이 넘치지 않는다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(find.text('사진 저장')).bottom, lessThanOrEqualTo(390));
     });
 
     test('결과 좌우 배치: 폭 900 이상이거나 가로로 놓인 태블릿', () {

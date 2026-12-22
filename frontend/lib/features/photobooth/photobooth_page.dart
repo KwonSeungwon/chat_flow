@@ -436,6 +436,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   /// 결과에서 "사진 다시 고르기". 지금 칸에 들어간 순서를 골라 둔 채 고르기 단계로 간다.
   void _repick() {
+    // 다시 고른 사진을 합성하는 중이면 칸 순서(_stripPicked)가 아직 예전 값이다.
+    if (_recomposing) return;
     _captionDebounce?.cancel();
     _captionDebounce = null;
     setState(() {
@@ -573,7 +575,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       setState(() {
         _recomposing = false;
         _sources = _stripSources;
-        _picked = List.of(_stripPicked);
+        // 고르기 화면에서 고르는 중이면(밀린 문구 합성 실패) 고르던 선택은 그대로 둔다.
+        if (_stage != _Stage.pick) _picked = List.of(_stripPicked);
         _pattern = shown.pattern;
         _palette = shown.palette;
         _format = shown.format;
@@ -1443,14 +1446,18 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   // ── 고르기
 
-  static const _takeThumbWidth = 480;
-  static const _takeViewWidth = 1600;
+  static const _takeThumbSide = 480;
+  static const _takeViewSide = 1600;
 
-  ImageProvider _takeThumb(Uint8List b) =>
-      ResizeImage(MemoryImage(b), width: _takeThumbWidth);
+  ImageProvider _takeThumb(Uint8List b) => ResizeImage(MemoryImage(b),
+      width: _takeThumbSide,
+      height: _takeThumbSide,
+      policy: ResizeImagePolicy.fit);
 
-  ImageProvider _takeLarge(Uint8List b) =>
-      ResizeImage(MemoryImage(b), width: _takeViewWidth);
+  ImageProvider _takeLarge(Uint8List b) => ResizeImage(MemoryImage(b),
+      width: _takeViewSide,
+      height: _takeViewSide,
+      policy: ResizeImagePolicy.fit);
 
   /// 한 장의 바이트로 만드는 모든 이미지 공급자(캐시 정리용). 진행 썸네일은
   /// Image.memory(cacheWidth: 120), 정지 화면은 원본 크기 MemoryImage다.
@@ -2289,7 +2296,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   key: const Key('photobooth-repick'),
                   label: '사진 다시 고르기',
                   icon: Icons.grid_view_rounded,
-                  onPressed: _repick,
+                  onPressed: _recomposing ? null : _repick,
                 ),
               ),
               const SizedBox(width: 8),
