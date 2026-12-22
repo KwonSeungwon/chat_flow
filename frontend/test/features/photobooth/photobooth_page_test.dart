@@ -1178,6 +1178,31 @@ void main() {
     });
   });
 
+  testWidgets('고르기·결과 화면의 버튼은 화면 읽기 프로그램으로도 누를 수 있다(누르기 동작이 있다)',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester);
+    await startCapture(tester);
+    await tap(tester, shutter);
+    await tester.pump();
+    await shootRemaining(tester);
+    expect(tester.getSemantics(find.byKey(const Key('photobooth-take-zoom-0'))),
+        isSemantics(hasTapAction: true));
+    expect(tester.getSemantics(takeTile(0)), isSemantics(hasTapAction: true));
+    await pickAndFinish(tester);
+    for (final f in [
+      frameThumb(BoothPattern.dots),
+      find.byKey(const Key('photobooth-pattern-my-image')),
+      find.byKey(const Key('photobooth-palette-navy')),
+      find.byKey(const Key('photobooth-format-twin')),
+      find.byKey(const Key('photobooth-save')),
+    ]) {
+      expect(tester.getSemantics(f), isSemantics(hasTapAction: true),
+          reason: '$f');
+    }
+    handle.dispose();
+  });
+
   group('한 줄 메모', () {
     final memoField = find.byKey(const Key('photobooth-memo'));
 

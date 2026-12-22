@@ -135,6 +135,7 @@ class BoothPrimaryButton extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: label,
+      onTap: onPressed,
       excludeSemantics: true,
       child: Material(
         color:
@@ -257,6 +258,7 @@ InputDecoration boothInputDecoration(
     isDense: true,
     filled: true,
     fillColor: Colors.white,
+    hoverColor: const Color(0xFFFFF8EC),
     labelStyle: const TextStyle(color: BoothColors.subInk, fontSize: 14),
     floatingLabelStyle: const TextStyle(
         color: BoothColors.ink, fontSize: 14, fontWeight: FontWeight.w700),

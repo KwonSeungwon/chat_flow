@@ -1571,27 +1571,32 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   /// 고른 순서대로 칸 네 개. 빈 칸은 번호만 보인다.
   Widget _pickedSlots() {
     return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         for (var k = 0; k < PhotoboothPage.pickCount; k++) ...[
           if (k > 0) const SizedBox(width: 8),
-          Expanded(
-            child: AspectRatio(
-              aspectRatio: StripLayout.cellAspect,
-              child: Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: BoothColors.line, width: 1.2),
+          Flexible(
+            child: ConstrainedBox(
+              // 고른 순서 확인용이라 큰 화면에서도 작게 둔다.
+              constraints: const BoxConstraints(maxWidth: 132),
+              child: AspectRatio(
+                aspectRatio: StripLayout.cellAspect,
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: BoothColors.line, width: 1.2),
+                  ),
+                  child: k < _picked.length
+                      ? _takeImage(_takeThumb(_takes[_picked[k]]))
+                      : Center(
+                          child: Text('${k + 1}',
+                              style: const TextStyle(
+                                  color: BoothColors.subInk,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700))),
                 ),
-                child: k < _picked.length
-                    ? _takeImage(_takeThumb(_takes[_picked[k]]))
-                    : Center(
-                        child: Text('${k + 1}',
-                            style: const TextStyle(
-                                color: BoothColors.subInk,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700))),
               ),
             ),
           ),
@@ -1654,6 +1659,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   child: Semantics(
                     button: true,
                     label: '${i + 1}번째 사진 크게 보기',
+                    // 아래 GestureDetector의 의미 정보를 빼므로 누르기 동작을 여기에 단다.
+                    onTap: () => _openTakeViewer(i),
                     excludeSemantics: true,
                     child: GestureDetector(
                       key: Key('photobooth-take-zoom-$i'),
@@ -2324,6 +2331,7 @@ class _PatternTile extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${pattern.label} 배경지',
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
@@ -2422,6 +2430,7 @@ class _MyBackdropTile extends StatelessWidget {
           : selected
               ? '내 이미지 배경지, 누르면 다른 이미지로 바꿔요'
               : '내 이미지 배경지',
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
@@ -2497,6 +2506,7 @@ class _PaletteSwatch extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${palette.label} 색',
+      onTap: onTap,
       excludeSemantics: true,
       child: InkResponse(
         onTap: onTap,
@@ -2565,6 +2575,7 @@ class _FormatChip extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${format.label} 형식',
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         color: selected ? BoothColors.red : Colors.white,
@@ -2579,25 +2590,28 @@ class _FormatChip extends StatelessWidget {
             height: 46,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 22,
-                    child: CustomPaint(painter: _FormatIconPainter(format, fg)),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(format.label,
+              // 좁은 패널에서도 이름이 잘리지 않게 칩 안 내용을 줄여 넣는다.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 22,
+                      child:
+                          CustomPaint(painter: _FormatIconPainter(format, fg)),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(format.label,
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             color: fg,
                             fontSize: 14,
                             fontWeight: FontWeight.w700)),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
