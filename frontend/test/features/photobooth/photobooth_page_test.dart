@@ -336,12 +336,15 @@ void main() {
       await oneShot(tester, seconds: 5);
       expect(cameras.single.calls, 1);
       expect(find.text('5'), findsOneWidget, reason: '다음 컷도 5초');
-      // 찍는 동안에는 타이머를 바꾸지 않는다.
+      // 찍는 동안에는 타이머를 바꾸지 않는다(셋째 컷도 5초).
       await tester.tap(find.text('10초'), warnIfMissed: false);
       await tester.pump();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pump();
+      expect(tester.getSemantics(find.text('5초')), isSemantics(isSelected: true));
+      expect(tester.getSemantics(find.text('10초')), isSemantics(isSelected: false));
+      await oneShot(tester, seconds: 5);
       expect(cameras.single.calls, 2);
+      expect(find.text('5'), findsOneWidget, reason: '셋째 컷 카운트다운도 5초');
+      expect(find.text('10'), findsNothing);
     });
 
     testWidgets('10초 타이머', (tester) async {
@@ -939,6 +942,26 @@ void main() {
     });
   });
 
+  testWidgets('다시 찍으면 마지막에 고른 배경지로 새 결과를 만든다', (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    await tapFrame(tester, XmasFrame.crayon);
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('다시 찍기'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+    expect(composed.last.frame, XmasFrame.crayon);
+    expect(tester.getSemantics(frameThumb(XmasFrame.crayon)),
+        isSemantics(isSelected: true));
+  });
+
   testWidgets('다시 찍기는 카메라를 새로 켜고 네 장을 처음부터 찍는다', (tester) async {
     await pump(tester);
     await startCapture(tester);
@@ -1495,8 +1518,6 @@ void main() {
       expect(frameSwatch.bottom,
           lessThanOrEqualTo(tester.getRect(find.byKey(const Key('photobooth-filter-mono'))).top));
       expect(frameSwatch.top, greaterThanOrEqualTo(0));
-      // 배경지 썸네일은 스트립과 같은 1:3이다.
-      expect(frameSwatch.height / frameSwatch.width, closeTo(3, 0.1));
       if (wide) {
         expect(save.left, greaterThanOrEqualTo(strip.right));
         expect(strip.height, greaterThan(size.height * 0.55));

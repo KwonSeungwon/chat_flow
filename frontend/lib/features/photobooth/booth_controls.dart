@@ -161,15 +161,17 @@ class TimerPicker extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 4),
                 child: InkWell(
                   onTap: enabled ? () => onChanged(t) : null,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(22),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    // 손가락으로 누르기 쉽게 44 이상.
+                    height: 44,
+                    constraints: const BoxConstraints(minWidth: 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: t == selected ? ink : Colors.transparent,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(22),
                       border: Border.all(
                           color: t == selected
                               ? ink
@@ -178,7 +180,7 @@ class TimerPicker extends StatelessWidget {
                     child: Text('$t초',
                         style: TextStyle(
                             color: t == selected ? onInk : ink,
-                            fontSize: 13.5,
+                            fontSize: 15,
                             fontWeight: t == selected
                                 ? FontWeight.w800
                                 : FontWeight.w600,

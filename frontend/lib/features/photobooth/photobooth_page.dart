@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -818,7 +819,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           final previewWidth = math.max(
               120.0,
               math.min(math.min(c.maxWidth - 32, 560.0),
-                  (c.maxHeight - 340) * 4 / 3));
+                  (c.maxHeight - 354) * 4 / 3));
           return Center(
             child: SizedBox(
               width: previewWidth,
@@ -1366,7 +1367,6 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                       width: w,
                       date: date,
                       fontFamily: fontFamily,
-                      caption: _stripStyle.caption,
                       onTap: () => _changeResultFrame(f),
                     ),
                   ],
@@ -1562,7 +1562,6 @@ class _FrameThumb extends StatelessWidget {
     required this.width,
     required this.date,
     required this.fontFamily,
-    required this.caption,
     required this.onTap,
   });
 
@@ -1571,7 +1570,6 @@ class _FrameThumb extends StatelessWidget {
   final double width;
   final DateTime date;
   final String? fontFamily;
-  final String caption;
   final VoidCallback onTap;
 
   @override
@@ -1607,7 +1605,7 @@ class _FrameThumb extends StatelessWidget {
               child: RepaintBoundary(
                 child: CustomPaint(
                   painter:
-                      _StripPreviewPainter(frame, date, fontFamily, caption),
+                      _StripPreviewPainter(frame, date, fontFamily),
                 ),
               ),
             ),
@@ -1618,13 +1616,35 @@ class _FrameThumb extends StatelessWidget {
   }
 }
 
+/// 배경지 썸네일. 같은 배경지는 한 번 그린 Picture를 다시 쓴다(크레용 결처럼
+/// 경로 계산이 많은 장식을 썸네일 일곱 장이 매번 다시 계산하지 않게).
 class _StripPreviewPainter extends CustomPainter {
-  _StripPreviewPainter(this.frame, this.date, this.fontFamily, this.caption);
+  _StripPreviewPainter(this.frame, this.date, this.fontFamily);
 
   final XmasFrame frame;
   final DateTime date;
   final String? fontFamily;
-  final String caption;
+
+  static final Map<XmasFrame, ui.Picture> _cache = {};
+  static String? _cacheKey;
+
+  ui.Picture _picture() {
+    final key = '${stripDateLabel(date)}|$fontFamily';
+    if (key != _cacheKey) {
+      for (final p in _cache.values) {
+        p.dispose();
+      }
+      _cache.clear();
+      _cacheKey = key;
+    }
+    return _cache.putIfAbsent(frame, () {
+      final recorder = ui.PictureRecorder();
+      // 썸네일은 배경지 견본이라 문구는 기본 문구로 고정한다.
+      paintStrip(Canvas(recorder),
+          frame: frame, date: date, fontFamily: fontFamily);
+      return recorder.endRecording();
+    });
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1632,15 +1652,11 @@ class _StripPreviewPainter extends CustomPainter {
     canvas.clipRRect(
         RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(4)));
     canvas.scale(size.width / StripLayout.width);
-    paintStrip(canvas,
-        frame: frame, date: date, fontFamily: fontFamily, caption: caption);
+    canvas.drawPicture(_picture());
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_StripPreviewPainter old) =>
-      old.frame != frame ||
-      old.date != date ||
-      old.fontFamily != fontFamily ||
-      old.caption != caption;
+      old.frame != frame || old.date != date || old.fontFamily != fontFamily;
 }
