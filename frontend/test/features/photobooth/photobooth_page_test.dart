@@ -948,6 +948,7 @@ void main() {
     await tapFrame(tester, XmasFrame.crayon);
     await tester.pump();
     await tester.pump();
+    final before = composed.length;
     await tester.tap(find.text('다시 찍기'));
     await tester.pump();
     await tester.pump();
@@ -957,6 +958,7 @@ void main() {
       await oneShot(tester);
     }
     await tester.pump();
+    expect(composed.length, before + 1, reason: '다시 찍은 사진으로 새로 합성했다');
     expect(composed.last.frame, XmasFrame.crayon);
     expect(tester.getSemantics(frameThumb(XmasFrame.crayon)),
         isSemantics(isSelected: true));

@@ -164,6 +164,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _captionDebounce?.cancel();
     _stickerDebounce?.cancel();
     _captionCtl.dispose();
+    _StripPreviewPainter.clearCache();
     super.dispose();
   }
 
@@ -1628,13 +1629,19 @@ class _StripPreviewPainter extends CustomPainter {
   static final Map<XmasFrame, ui.Picture> _cache = {};
   static String? _cacheKey;
 
+  /// 포토부스를 나가면 썸네일 Picture를 놓아준다.
+  static void clearCache() {
+    for (final p in _cache.values) {
+      p.dispose();
+    }
+    _cache.clear();
+    _cacheKey = null;
+  }
+
   ui.Picture _picture() {
     final key = '${stripDateLabel(date)}|$fontFamily';
     if (key != _cacheKey) {
-      for (final p in _cache.values) {
-        p.dispose();
-      }
-      _cache.clear();
+      clearCache();
       _cacheKey = key;
     }
     return _cache.putIfAbsent(frame, () {
