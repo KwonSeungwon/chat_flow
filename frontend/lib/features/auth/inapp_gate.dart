@@ -35,10 +35,13 @@ class _InAppBrowserGateState extends ConsumerState<InAppBrowserGate> {
     final env = ref.read(browserEnvProvider);
     final inApp = env.inApp;
     if (!inApp.isInApp) return;
+    // 소셜 로그인 콜백은 일회용 code를 교환하는 중이다. 다른 브라우저로 넘기면 교환이 깨진다.
+    final url = env.currentUrl();
+    if (url.path == '/social-callback' || url.fragment.startsWith('/social-callback')) return;
     try {
       if (env.readSession(_dismissedKey) != null) return;
     } catch (_) {}
-    final auto = autoRedirectUrl(inApp, env.currentUrl());
+    final auto = autoRedirectUrl(inApp, url);
     if (auto != null && _markTried(env)) {
       env.navigate(auto);
       _timer = Timer(_guideDelay, () {
@@ -78,7 +81,8 @@ class _InAppBrowserGateState extends ConsumerState<InAppBrowserGate> {
   Widget build(BuildContext context) {
     if (!_showGuide) return widget.child;
     return Stack(children: [
-      widget.child,
+      // 터치는 안내가 막는다. 스크린리더도 가려진 화면을 읽지 않게 한다.
+      ExcludeSemantics(child: widget.child),
       Positioned.fill(
         child: _InAppGuide(env: ref.read(browserEnvProvider), onContinue: _dismiss),
       ),
@@ -134,7 +138,7 @@ class _Palette {
       (glyph: Icons.more_horiz, where: '오른쪽 위 ⋯', item: '외부 브라우저로 열기'),
     InAppKind.kakaotalk =>
       (glyph: Icons.more_horiz, where: '오른쪽 아래 ⋯', item: '다른 브라우저로 열기'),
-    _ => (glyph: Icons.more_horiz, where: '화면의 ⋯ 메뉴', item: '외부 브라우저로 열기'),
+    _ => (glyph: Icons.more_horiz, where: '화면의 ⋯', item: '외부 브라우저로 열기'),
   };
 }
 

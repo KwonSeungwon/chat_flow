@@ -34,7 +34,9 @@ void main() {
       {required String ua,
       bool isWeb = true,
       String? Function(String)? read,
-      void Function(String, String)? write}) async {
+      void Function(String, String)? write,
+      Uri? url,
+      bool asBuilder = false}) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -55,15 +57,21 @@ void main() {
         browserEnvProvider.overrideWithValue(BrowserEnv(
           isWeb: isWeb,
           userAgent: ua,
-          currentUrl: () => _current,
+          currentUrl: () => url ?? _current,
           navigate: navigated.add,
           readSession: read ?? (k) => session[k],
           writeSession: write ?? (k, v) => session[k] = v,
         )),
       ],
-      child: const MaterialApp(
-        home: InAppBrowserGate(child: Scaffold(body: Text('앱 화면'))),
-      ),
+      child: asBuilder
+          // main.dart와 같은 배치: Navigator 위(builder)에 게이트를 둔다.
+          ? MaterialApp(
+              home: const Scaffold(body: Text('앱 화면')),
+              builder: (_, child) => InAppBrowserGate(child: child!),
+            )
+          : const MaterialApp(
+              home: InAppBrowserGate(child: Scaffold(body: Text('앱 화면'))),
+            ),
     ));
     await tester.pump();
   }
@@ -204,5 +212,42 @@ void main() {
       expect(navigated, isEmpty);
       expect(find.byKey(_guide), findsOneWidget);
     });
+  });
+
+  testWidgets('iOS 페이스북 안내 문구에 "메뉴"가 한 번만 나온다', (tester) async {
+    await pump(tester, ua: '$_iosBase [FBAN/FBIOS;FBAV/468.0.0.50.106;]');
+    await tester.pumpAndSettle();
+    expect(find.text('① 화면의 ⋯ 메뉴를 누르고\n② "외부 브라우저로 열기"를 고르세요.'), findsOneWidget);
+  });
+
+  testWidgets('main.dart처럼 builder에 둬도 안내가 뜨고 계속하면 앱이 보인다', (tester) async {
+    await pump(tester, ua: _instagramIos, asBuilder: true);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(_guide), findsOneWidget);
+    await tester.tap(find.text('링크 복사'));
+    await tester.ensureVisible(find.text('그냥 여기서 계속'));
+    await tester.tap(find.text('그냥 여기서 계속'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(_guide), findsNothing);
+    expect(find.text('앱 화면'), findsOneWidget);
+  });
+
+  testWidgets('안내가 떠 있으면 가려진 앱 화면은 스크린리더에 안 잡힌다', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester, ua: _instagramIos);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('앱 화면'), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('소셜 로그인 콜백(일회용 code 교환 중)에서는 이동도 안내도 없다', (tester) async {
+    await pump(tester,
+        ua: _instagramAndroid,
+        url: Uri.parse('https://app.gossiplog.com/#/social-callback?code=abc'));
+    await tester.pump(const Duration(seconds: 3));
+    expect(navigated, isEmpty);
+    expect(find.byKey(_guide), findsNothing);
   });
 }
