@@ -182,6 +182,8 @@ Future<Uint8List> composeStripFromBytes(
     List<Uint8List> shots, StripStyle style, DateTime date,
     {required bool mirror}) async {
   final targets = [for (final bytes in shots) decodeTarget(checkPhoto(bytes))];
+  // 첫 await 전에 내 이미지를 clone한다(합성 도중 화면이 원본을 놓아줄 수 있다).
+  style = style.withClonedImages();
   final images = <ui.Image>[];
   try {
     for (var i = 0; i < shots.length; i++) {
@@ -198,11 +200,13 @@ Future<Uint8List> composeStripFromBytes(
         caption: style.caption,
         filter: style.filter,
         snowSeed: style.snowSeed,
-        stickers: style.stickers);
+        stickers: style.stickers,
+        backdrop: style.backdrop);
   } finally {
     for (final i in images) {
       i.dispose();
     }
+    style.disposeImages();
   }
 }
 

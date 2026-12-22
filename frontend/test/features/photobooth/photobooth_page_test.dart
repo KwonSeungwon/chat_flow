@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart' show CameraException;
 import 'package:file_picker/file_picker.dart';
@@ -12,11 +13,13 @@ import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
 import 'package:gossiplog/features/photobooth/face_finder.dart';
 import 'package:gossiplog/features/photobooth/photo_filter.dart';
+import 'package:gossiplog/features/photobooth/photo_input.dart' show decodeMaxSide;
 import 'package:gossiplog/features/photobooth/snowfall.dart';
 import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/photobooth_page.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 import 'package:gossiplog/features/photobooth/strip_share.dart';
+import 'package:gossiplog/features/photobooth/user_images.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 final _png = base64Decode(
@@ -80,6 +83,9 @@ class _ComposeCall {
 
 class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
   int pickCount = 4;
+  bool cancel = false;
+  int pickCalls = 0;
+  bool? lastAllowMultiple;
   bool? lastWithData;
   bool? lastWithReadStream;
   int clearCount = 0;
@@ -104,8 +110,11 @@ class _FakePicker extends FilePicker with MockPlatformInterfaceMixin {
     bool lockParentWindow = false,
     bool readSequential = false,
   }) async {
+    pickCalls++;
+    lastAllowMultiple = allowMultiple;
     lastWithData = withData;
     lastWithReadStream = withReadStream;
+    if (cancel) return null;
     final files = [
       for (var i = 0; i < pickCount; i++)
         PlatformFile(
@@ -182,7 +191,8 @@ void main() {
       {Size size = const Size(390, 844),
       ThemeData? theme,
       StripSaver? saver,
-      FaceFinder? faces}) async {
+      FaceFinder? faces,
+      UserImageDecoder? decoder}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -210,6 +220,7 @@ void main() {
         photoboothSeedProvider.overrideWithValue(() => 4242),
         if (saver != null) stripSaverProvider.overrideWithValue(saver),
         faceFinderProvider.overrideWithValue(faces),
+        if (decoder != null) userImageDecoderProvider.overrideWithValue(decoder),
       ],
       child: MaterialApp(
         theme: theme ?? AppTheme.light,
@@ -219,10 +230,18 @@ void main() {
     await tester.pump();
   }
 
+  /// 진입하면 바로 촬영 화면이다. 카메라 켜기가 끝날 때까지 기다린다.
   Future<void> startCapture(WidgetTester tester) async {
-    await tester.tap(find.text('촬영 시작'));
     await tester.pump();
     await tester.pump();
+  }
+
+  Finder frameThumb(XmasFrame f) => find.byKey(Key('photobooth-frame-${f.name}'));
+
+  /// 결과 화면에서 배경지를 고른다(가로 스크롤 안이라 보이게 옮긴 뒤 누른다).
+  Future<void> tapFrame(WidgetTester tester, XmasFrame f) async {
+    await tester.ensureVisible(frameThumb(f));
+    await tester.tap(frameThumb(f));
   }
 
   final shutter = find.byKey(const Key('photobooth-shutter'));
@@ -245,16 +264,19 @@ void main() {
     await tester.pump(PhotoboothPage.freezeDuration); // 정지 화면 끝, 다음 카운트다운 시작
   }
 
-  testWidgets('프레임 3종이 보이고 고른 프레임으로 합성한다', (tester) async {
+  testWidgets('진입하면 프레임 고르기 없이 바로 촬영 화면이다', (tester) async {
     await pump(tester);
-    for (final f in XmasFrame.values) {
-      expect(find.text(f.label), findsOneWidget);
-    }
-    await tester.tap(find.text('산타 레드'));
-    await tester.pump();
     await startCapture(tester);
+    expect(find.text('촬영 시작'), findsNothing);
+    expect(find.byKey(const Key('photobooth-caption')), findsNothing,
+        reason: '문구는 결과 화면에서만 고친다');
     expect(cameras.single.initialized, isTrue);
     expect(find.byKey(const Key('fake-preview')), findsOneWidget);
+    expect(shutter, findsOneWidget);
+    expect(find.text('3초'), findsOneWidget, reason: '타이머는 촬영 화면에 있다');
+    for (final f in XmasFrame.values) {
+      expect(frameThumb(f), findsNothing, reason: '배경지는 찍은 뒤에 고른다');
+    }
 
     await tester.tap(shutter);
     await tester.pump();
@@ -263,13 +285,23 @@ void main() {
     }
     await tester.pump();
     expect(composed, hasLength(1));
-    expect(composed.single.frame, XmasFrame.santaRed);
+    expect(composed.single.frame, XmasFrame.values.first,
+        reason: '처음 결과는 첫 번째 배경지');
     expect(composed.single.shots, hasLength(4));
     expect(composed.single.date, DateTime(2026, 12, 25, 20, 5, 9));
     expect(find.text('저장'), findsOneWidget);
     expect(find.text('다시 찍기'), findsOneWidget);
     // 결과 화면에선 카메라를 끈다.
     expect(cameras.single.disposed, isTrue);
+    // 결과 화면에 배경지 7종이 모두 있고 첫 번째가 골라져 있다.
+    expect(XmasFrame.values, hasLength(7));
+    for (final f in XmasFrame.values) {
+      expect(frameThumb(f), findsOneWidget);
+      expect(tester.getSemantics(frameThumb(f)),
+          isSemantics(isSelected: f == XmasFrame.values.first));
+    }
+    expect(find.text(XmasFrame.values.first.label), findsOneWidget,
+        reason: '고른 배경지 이름을 보여 준다');
   });
 
   testWidgets('셔터 한 번에 3초 카운트다운을 네 번 이어서 찍는다', (tester) async {
@@ -301,27 +333,36 @@ void main() {
     final flash = find.byKey(const Key('photobooth-flash'));
     final freeze = find.byKey(const Key('photobooth-freeze'));
 
-    testWidgets('타이머 기본 3초, 프레임 고르기에서 5초·10초로 바꿀 수 있다', (tester) async {
+    testWidgets('타이머 기본 3초, 촬영 화면에서 5초·10초로 바꿀 수 있다', (tester) async {
       await pump(tester);
+      await startCapture(tester);
       for (final t in ['3초', '5초', '10초']) {
         expect(find.text(t), findsOneWidget);
       }
       await tester.tap(find.text('5초'));
       await tester.pump();
-      await startCapture(tester);
       await tester.tap(shutter);
       await tester.pump();
       expect(find.text('5'), findsOneWidget);
       await oneShot(tester, seconds: 5);
       expect(cameras.single.calls, 1);
       expect(find.text('5'), findsOneWidget, reason: '다음 컷도 5초');
+      // 찍는 동안에는 타이머를 바꾸지 않는다(셋째 컷도 5초).
+      await tester.tap(find.text('10초'), warnIfMissed: false);
+      await tester.pump();
+      expect(tester.getSemantics(find.text('5초')), isSemantics(isSelected: true));
+      expect(tester.getSemantics(find.text('10초')), isSemantics(isSelected: false));
+      await oneShot(tester, seconds: 5);
+      expect(cameras.single.calls, 2);
+      expect(find.text('5'), findsOneWidget, reason: '셋째 컷 카운트다운도 5초');
+      expect(find.text('10'), findsNothing);
     });
 
     testWidgets('10초 타이머', (tester) async {
       await pump(tester);
+      await startCapture(tester);
       await tester.tap(find.text('10초'));
       await tester.pump();
-      await startCapture(tester);
       await tester.tap(shutter);
       await tester.pump();
       expect(find.text('10'), findsOneWidget);
@@ -561,6 +602,13 @@ void main() {
     expect(composed.single.shots.map((b) => b.last), [0, 1, 2, 3]);
     expect(composed.single.mirror, isFalse); // 고른 사진은 원래 방향 그대로
     expect(find.text('저장'), findsOneWidget);
+    // 찍은 경우와 같은 결과 화면: 배경지를 고르면 고른 사진으로 다시 합성한다.
+    await tapFrame(tester, XmasFrame.heart);
+    await tester.pump();
+    await tester.pump();
+    expect(composed.last.frame, XmasFrame.heart);
+    expect(composed.last.shots, composed.first.shots);
+    expect(composed.last.mirror, isFalse);
   });
 
   group('카메라 오류는 원인별로 무엇을 하면 되는지 알려 준다', () {
@@ -655,34 +703,48 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('결과 화면에서 프레임을 바꾸면 다시 찍지 않고 같은 사진으로 다시 합성한다', (tester) async {
+  testWidgets('결과 화면에서 배경지를 바꾸면 다시 찍지 않고 같은 사진·꾸미기로 다시 합성한다', (tester) async {
     await pump(tester);
     await shootAll(tester);
     expect(composed, hasLength(1));
     expect(shownStrip(tester).last, 1);
+    // 필터·문구를 먼저 바꿔 둔다.
+    await tester.tap(find.byKey(const Key('photobooth-filter-candle')));
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('photobooth-caption')), '둘이서');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(composed, hasLength(3));
 
-    await tester.tap(find.text('산타 레드'));
+    await tapFrame(tester, XmasFrame.snowman);
     await tester.pump();
     await tester.pump();
-    expect(composed, hasLength(2));
-    expect(composed.last.frame, XmasFrame.santaRed);
+    expect(composed, hasLength(4));
+    expect(composed.last.frame, XmasFrame.snowman);
+    expect(composed.last.style.filter, PhotoFilter.candle);
+    expect(composed.last.caption, '둘이서');
+    expect(composed.last.style.snowSeed, composed.first.style.snowSeed);
+    expect(tester.getSemantics(frameThumb(XmasFrame.snowman)),
+        isSemantics(isSelected: true));
+    expect(find.text(XmasFrame.snowman.label), findsOneWidget);
     expect(composed.last.shots, composed.first.shots, reason: '같은 사진');
     expect(composed.last.mirror, composed.first.mirror);
     expect(composed.last.date, composed.first.date, reason: '날짜도 그대로');
     expect(cameras, hasLength(1), reason: '카메라를 다시 켜지 않는다');
-    expect(shownStrip(tester).last, 2);
+    expect(shownStrip(tester).last, 4);
     expect(find.text('저장'), findsOneWidget);
   });
 
-  testWidgets('프레임을 빠르게 바꾸면 마지막 선택만 화면에 남고, 합성 중에는 표시와 저장 잠금', (tester) async {
+  testWidgets('배경지를 빠르게 바꾸면 마지막 선택만 화면에 남고, 합성 중에는 표시와 저장 잠금', (tester) async {
     await pump(tester);
     await shootAll(tester);
     final first = shownStrip(tester);
     composeHolds = [];
 
-    await tester.tap(find.text('산타 레드'));
+    await tapFrame(tester, XmasFrame.santaRed);
     await tester.pump();
-    await tester.tap(find.text('스노우 화이트'));
+    await tapFrame(tester, XmasFrame.snowWhite);
     await tester.pump();
     expect(composeHolds, hasLength(2));
     expect(find.byKey(const Key('photobooth-recomposing')), findsOneWidget);
@@ -704,14 +766,14 @@ void main() {
     expect(composed.last.frame, XmasFrame.snowWhite);
   });
 
-  testWidgets('합성 중에 원래 프레임으로 돌아가면 다시 합성하지 않고 늦게 온 결과도 버린다', (tester) async {
+  testWidgets('합성 중에 원래 배경지로 돌아가면 다시 합성하지 않고 늦게 온 결과도 버린다', (tester) async {
     await pump(tester);
     await shootAll(tester);
     final first = shownStrip(tester);
     composeHolds = [];
-    await tester.tap(find.text('산타 레드'));
+    await tapFrame(tester, XmasFrame.santaRed);
     await tester.pump();
-    await tester.tap(find.text('눈 오는 밤'));
+    await tapFrame(tester, XmasFrame.snowNight);
     await tester.pump();
     expect(composeHolds, hasLength(1), reason: '화면과 같은 꾸미기라 합성할 것이 없다');
     composeHolds!.single.complete(Uint8List.fromList([..._png, 55]));
@@ -725,17 +787,17 @@ void main() {
     await shootAll(tester);
     final first = shownStrip(tester);
     composeHolds = [];
-    await tester.tap(find.text('산타 레드'));
+    await tapFrame(tester, XmasFrame.santaRed);
     await tester.pump();
     composeHolds!.single.completeError(StateError('decode'));
     await tester.pump();
     await tester.pump();
     expect(shownStrip(tester), first);
-    expect(find.text('프레임을 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
+    expect(find.text('배경지를 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
     expect(find.byKey(const Key('photobooth-recomposing')), findsNothing);
-    // 선택도 이전 프레임으로 돌아가서, 같은 프레임을 다시 누르면 다시 합성한다.
+    // 선택도 이전 배경지로 돌아가서, 같은 배경지를 다시 누르면 다시 합성한다.
     composeHolds = null;
-    await tester.tap(find.text('산타 레드'));
+    await tapFrame(tester, XmasFrame.santaRed);
     await tester.pump();
     await tester.pump();
     expect(composed, hasLength(3));
@@ -768,21 +830,23 @@ void main() {
       expect(composed.single.caption, 'Merry Christmas');
     });
 
-    testWidgets('프레임 고르기에서 바꾼 문구로 합성한다(입력 글자 16px 이상)', (tester) async {
+    testWidgets('결과 화면 문구 입력칸은 16px 이상이고 앞뒤 공백을 지워 합성한다', (tester) async {
       await pump(tester);
+      await shootAll(tester);
       expect(captionField, findsOneWidget);
       final editable = tester.widget<EditableText>(find.descendant(
           of: captionField, matching: find.byType(EditableText)));
       expect(editable.style.fontSize, greaterThanOrEqualTo(16),
           reason: 'iOS Safari가 16px 미만 입력칸을 확대한다');
       await tester.enterText(captionField, '  우리의 첫 크리스마스 ');
+      await tester.pump(const Duration(seconds: 1));
       await tester.pump();
-      await shootAll(tester);
-      expect(composed.single.caption, '우리의 첫 크리스마스');
+      expect(composed.last.caption, '우리의 첫 크리스마스');
     });
 
     testWidgets('글자 수 상한을 넘겨 입력할 수 없다', (tester) async {
       await pump(tester);
+      await shootAll(tester);
       await tester.enterText(captionField, '가' * 40);
       await tester.pump();
       final editable = tester.widget<EditableText>(find.descendant(
@@ -887,6 +951,28 @@ void main() {
       await tester.pump();
       expect(find.text('저장하지 못했어요. 다시 눌러 주세요.'), findsOneWidget);
     });
+  });
+
+  testWidgets('다시 찍으면 마지막에 고른 배경지로 새 결과를 만든다', (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    await tapFrame(tester, XmasFrame.crayon);
+    await tester.pump();
+    await tester.pump();
+    final before = composed.length;
+    await tester.tap(find.text('다시 찍기'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(shutter);
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await oneShot(tester);
+    }
+    await tester.pump();
+    expect(composed.length, before + 1, reason: '다시 찍은 사진으로 새로 합성했다');
+    expect(composed.last.frame, XmasFrame.crayon);
+    expect(tester.getSemantics(frameThumb(XmasFrame.crayon)),
+        isSemantics(isSelected: true));
   });
 
   testWidgets('다시 찍기는 카메라를 새로 켜고 네 장을 처음부터 찍는다', (tester) async {
@@ -1016,7 +1102,7 @@ void main() {
       await tester.pump();
       expect(composed.last.style.snowSeed, 4242);
       // 다른 꾸미기를 바꿔도 시드는 그대로다.
-      await tester.tap(find.text('산타 레드'));
+      await tapFrame(tester, XmasFrame.santaRed);
       await tester.pump();
       await tester.pump();
       expect(composed.last.style.snowSeed, 4242);
@@ -1163,14 +1249,14 @@ void main() {
       expect(after.width, greaterThan(before.width * 1.3));
     });
 
-    testWidgets('프레임·필터를 바꿔 다시 합성해도 스티커는 같은 칸 같은 자리에 남는다', (tester) async {
+    testWidgets('배경지·필터를 바꿔 다시 합성해도 스티커는 같은 칸 같은 자리에 남는다', (tester) async {
       await pump(tester);
       await shootAll(tester);
       await tester.tap(palette(StickerKind.ribbon));
       await tester.pump(debounce);
       await tester.pump();
       final placed = composed.last.style.stickers;
-      await tester.tap(find.text('산타 레드'));
+      await tapFrame(tester, XmasFrame.santaRed);
       await tester.pump();
       await tester.pump();
       await tester.pump();
@@ -1188,9 +1274,9 @@ void main() {
       await tester.pump(debounce);
       await tester.pump();
       composeHolds = [];
-      await tester.tap(find.text('산타 레드'));
+      await tapFrame(tester, XmasFrame.santaRed);
       await tester.pump();
-      await tester.tap(find.text('눈 오는 밤'));
+      await tapFrame(tester, XmasFrame.snowNight);
       await tester.pump();
       expect(composeHolds, hasLength(1));
       expect(saveButton(tester).onPressed, isNotNull);
@@ -1358,11 +1444,10 @@ void main() {
       await pump(tester,
           size: const Size(390, 664),
           theme: dark ? AppTheme.dark : AppTheme.light);
-      expect(tester.takeException(), isNull);
-      expect(tester.getRect(find.text('촬영 시작')).bottom, lessThanOrEqualTo(664),
-          reason: '타이머·문구 칸이 늘어도 스크롤 없이 촬영 시작이 보인다');
       await startCapture(tester);
       expect(tester.takeException(), isNull);
+      expect(tester.getRect(find.text('10초')).bottom, lessThanOrEqualTo(664),
+          reason: '타이머도 스크롤 없이 보인다');
       final preview = tester.getRect(find.byKey(const Key('fake-preview')));
       expect(preview.width / preview.height, closeTo(4 / 3, 0.01));
       expect(preview.width, greaterThan(300));
@@ -1383,6 +1468,375 @@ void main() {
     });
   }
 
+  group('내 이미지(스티커·배경지)', () {
+    final myImageButton = find.byKey(const Key('photobooth-sticker-my-image'));
+    Finder thumb(int i) => find.byKey(Key('photobooth-my-image-$i'));
+    final deleteButton = find.byKey(const Key('photobooth-sticker-delete'));
+    const debounce = Duration(milliseconds: 700);
+
+    late List<ui.Image> made;
+    late List<int> maxSides;
+    late bool decodeFails;
+    Completer<void>? decodeHold;
+
+    setUp(() {
+      made = [];
+      maxSides = [];
+      decodeFails = false;
+      decodeHold = null;
+    });
+
+    /// 도형을 그린 테스트 이미지를 디코드 결과로 돌려준다(실제 디코드는 user_images_test).
+    /// 이미지는 위젯 테스트 시계 밖에서 미리 만들어 둔다.
+    Future<UserImageDecoder> fakeDecoder(WidgetTester tester) async {
+      final pool = (await tester.runAsync(() async => [
+            for (var i = 0; i < 10; i++)
+              await createTestImage(width: 60, height: 40, cache: false)
+          ]))!;
+      addTearDown(() {
+        for (final i in pool) {
+          if (!made.contains(i)) i.dispose();
+        }
+      });
+      return (bytes, maxSide) async {
+        maxSides.add(maxSide);
+        if (decodeHold != null) await decodeHold!.future;
+        if (decodeFails) throw Exception('codec');
+        final img = pool[made.length];
+        made.add(img);
+        return img;
+      };
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+    }
+
+    Future<void> pickMine(WidgetTester tester) async {
+      await tester.ensureVisible(myImageButton);
+      await tester.tap(myImageButton);
+      await settle(tester);
+    }
+
+    testWidgets('기기에서 고른 이미지 한 장을 스티커로 붙이고, 배경지를 바꿔도 같은 자리·같은 이미지', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      expect(picker.lastAllowMultiple, isFalse);
+      expect(picker.lastWithData, isFalse, reason: '스트림으로 상한까지만 읽는다');
+      expect(picker.lastWithReadStream, isTrue);
+      expect(picker.clearCount, 1, reason: '임시 사본을 지운다');
+      expect(maxSides, [userImageMaxSide]);
+      await tester.pump(debounce);
+      await tester.pump();
+      final s = composed.last.style.stickers.single;
+      expect(s.kind, StickerKind.myImage);
+      expect(s.image, same(made.single));
+      expect(s.cell, 0);
+      expect(thumb(0), findsOneWidget, reason: '세션 썸네일로 남는다');
+
+      await tapFrame(tester, XmasFrame.snowman);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.frame, XmasFrame.snowman);
+      expect(composed.last.style.stickers.single, s, reason: '같은 자리·같은 이미지');
+
+      // 썸네일을 누르면 다시 고르지 않고 같은 이미지를 한 번 더 붙인다.
+      await tester.ensureVisible(thumb(0));
+      await tester.tap(thumb(0));
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(picker.pickCalls, 1);
+      final both = composed.last.style.stickers;
+      expect(both, hasLength(2));
+      expect(both.every((x) => identical(x.image, made.single)), isTrue);
+    });
+
+    testWidgets('고르기를 취소하면 조용히 아무것도 하지 않는다', (tester) async {
+      picker.cancel = true;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      expect(picker.pickCalls, 1);
+      expect(maxSides, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(thumb(0), findsNothing);
+      await tester.pump(debounce);
+      expect(composed, hasLength(1));
+    });
+
+    testWidgets('HEIC·이미지가 아닌 파일·거대 화소·디코드 실패는 안내하고 붙이지 않는다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+
+      Future<void> expectNotice(String text) async {
+        await pickMine(tester);
+        expect(find.text(text), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        ScaffoldMessenger.of(tester.element(resultStrip)).clearSnackBars();
+        await tester.pump();
+      }
+
+      picker.content =
+          (i) => [0, 0, 0, 0x18, ...ascii.encode('ftypheic'), 0, 0, 0, 0];
+      await expectNotice('JPG·PNG·WebP·GIF 사진만 쓸 수 있어요.');
+      picker.content = (i) => utf8.encode('<html></html>');
+      await expectNotice('JPG·PNG·WebP·GIF 사진만 쓸 수 있어요.');
+      final bomb = Uint8List.fromList(_png);
+      bomb.buffer.asByteData()
+        ..setUint32(16, 20000)
+        ..setUint32(20, 20000);
+      picker.content = (i) => bomb;
+      await expectNotice('해상도가 너무 큰 사진이에요. 5천만 화소 이하로 골라 주세요.');
+      expect(maxSides, isEmpty, reason: '검증에서 걸리면 디코드하지 않는다');
+
+      picker.content = (i) => [..._png, i];
+      decodeFails = true;
+      await expectNotice('이미지를 읽지 못했어요. 다른 이미지를 골라 주세요.');
+      expect(picker.clearCount, 4, reason: '실패해도 임시 사본을 지운다');
+      await tester.pump(debounce);
+      expect(composed, hasLength(1), reason: '스티커를 붙이지 않았다');
+      expect(thumb(0), findsNothing);
+    });
+
+    testWidgets('얼굴에 맞추기를 켜면 내 이미지도 얼굴 옆에 놓는다', (tester) async {
+      picker.pickCount = 1;
+      const face = Rect.fromLTWH(60, 75, 100, 100);
+      final finder = _FakeFaces(
+          (i) => DetectedFaces(const Size(400, 300), i == 1 ? [face] : const []));
+      await pump(tester, faces: finder, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      await tester.pump(debounce);
+      await tester.pump();
+      final s = composed.last.style.stickers.single;
+      expect(s.cell, 1);
+      expect(s.image, same(made.single));
+      expect(s.center, isNot(const Offset(0.5, 0.5)));
+    });
+
+    testWidgets('화면을 떠나면 고른 이미지를 모두 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      await pickMine(tester);
+      expect(made, hasLength(2));
+      expect(made.any((i) => i.debugDisposed), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      expect(made.every((i) => i.debugDisposed), isTrue);
+    });
+
+    testWidgets('세션 썸네일은 최근 8장까지, 넘치면 붙이지 않은 오래된 것부터 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester,
+          size: const Size(1366, 1024), decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      for (var i = 0; i < 9; i++) {
+        await pickMine(tester);
+        // 붙은 스티커를 바로 지워 '쓰지 않는 이미지'로 만든다.
+        await tester.tap(deleteButton);
+        await tester.pump(debounce);
+        await tester.pump();
+      }
+      expect(made, hasLength(9));
+      expect(thumb(7), findsOneWidget);
+      expect(thumb(8), findsNothing);
+      expect(made.first.debugDisposed, isTrue, reason: '가장 오래된 것');
+      expect(made.skip(1).any((i) => i.debugDisposed), isFalse);
+    });
+
+    testWidgets('붙어 있는 이미지는 상한을 넘어도 놓아주지 않는다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester,
+          size: const Size(1366, 1024), decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      for (var i = 0; i < 9; i++) {
+        await pickMine(tester);
+      }
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers, hasLength(9));
+      expect(made.any((i) => i.debugDisposed), isFalse);
+    });
+
+    testWidgets('얼굴을 찾는 동안 다른 합성이 끝나 상한을 정리해도 붙이고 있는 이미지는 놓아주지 않는다', (tester) async {
+      picker.pickCount = 1;
+      // 인식이 늘 실패해 얼굴을 기억하지 않는다(누를 때마다 다시 찾는다).
+      final finder = _FakeFaces((i) => null);
+      await pump(tester,
+          size: const Size(1366, 1024),
+          faces: finder,
+          decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      for (var i = 0; i < 8; i++) {
+        await pickMine(tester);
+      }
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers, hasLength(8));
+      // 8장이 붙은 채 마지막 것을 옮겨 디바운스 합성을 걸어 두고, 9번째를 고른다.
+      final last = composed.last.style.stickers.last;
+      final r = tester.getRect(find.byKey(const Key('photobooth-sticker-canvas')));
+      await tester.dragFrom(
+          r.topLeft + last.centerIn(StripLayout.cells[last.cell]) * (r.width / 1200),
+          const Offset(40, 0));
+      finder.hold = Completer<void>();
+      final before = composed.length;
+      await pickMine(tester);
+      await tester.pump(debounce); // 옮긴 것을 넣는 합성이 끝나고 상한 정리
+      await tester.pump();
+      expect(composed.length, before + 1, reason: '옮긴 것을 넣는 합성이 끝났다');
+      expect(made.last.debugDisposed, isFalse, reason: '붙이는 중인 이미지');
+      finder.hold!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers, hasLength(9));
+      expect(made.any((i) => i.debugDisposed), isFalse);
+    });
+
+    testWidgets('다시 찍으면 스티커는 비우고 세션 썸네일은 남긴다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await pickMine(tester);
+      await tester.tap(find.text('다시 찍기'));
+      await tester.pump();
+      await shootAll(tester);
+      expect(composed.last.style.stickers, isEmpty);
+      expect(thumb(0), findsOneWidget);
+      expect(made.single.debugDisposed, isFalse);
+    });
+
+    final mineFrame = find.byKey(const Key('photobooth-frame-my-image'));
+    Future<void> tapMineFrame(WidgetTester tester) async {
+      await tester.ensureVisible(mineFrame);
+      await tester.tap(mineFrame);
+      await settle(tester);
+    }
+
+    testWidgets('배경지 끝 "내 이미지"를 고르면 그 이미지로 다시 합성하고 필터·문구·스티커는 그대로', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await tester.tap(find.byKey(const Key('photobooth-filter-winter')));
+      await tester.tap(find.byKey(const Key('photobooth-sticker-star')));
+      await tester.pump(debounce);
+      await tester.pump();
+      final star = composed.last.style.stickers.single;
+
+      await tapMineFrame(tester);
+      expect(maxSides, [decodeMaxSide], reason: '배경지는 스트립 크기에 맞춰 크게 디코드');
+      expect(picker.clearCount, 1);
+      final style = composed.last.style;
+      expect(style.backdrop, same(made.single));
+      expect(style.filter, PhotoFilter.winter);
+      expect(style.stickers.single, star);
+      expect(composed.last.shots, composed.first.shots);
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: true));
+      expect(tester.getSemantics(frameThumb(XmasFrame.snowNight)),
+          isSemantics(isSelected: false));
+      expect(find.text('내 이미지'), findsWidgets);
+
+      // 다른 배경지로 갔다가 돌아오면 다시 고르지 않고 같은 이미지를 쓴다.
+      await tapFrame(tester, XmasFrame.snowman);
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.backdrop, isNull);
+      expect(composed.last.frame, XmasFrame.snowman);
+      await tapMineFrame(tester);
+      expect(picker.pickCalls, 1);
+      expect(composed.last.style.backdrop, same(made.single));
+      expect(made.single.debugDisposed, isFalse);
+    });
+
+    testWidgets('고른 상태에서 다시 누르면 이미지를 바꾸고, 앞 이미지는 화면에서 내려간 뒤 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await tapMineFrame(tester);
+      await tapMineFrame(tester);
+      expect(picker.pickCalls, 2);
+      expect(composed.last.style.backdrop, same(made[1]));
+      expect(made[0].debugDisposed, isTrue);
+      expect(made[1].debugDisposed, isFalse);
+    });
+
+    testWidgets('처음 고르다 취소하거나 실패하면 배경지는 그대로다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      picker.cancel = true;
+      await tapMineFrame(tester);
+      expect(composed, hasLength(1));
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.getSemantics(frameThumb(XmasFrame.snowNight)),
+          isSemantics(isSelected: true));
+      picker.cancel = false;
+      picker.content =
+          (i) => [0, 0, 0, 0x18, ...ascii.encode('ftypheic'), 0, 0, 0, 0];
+      await tapMineFrame(tester);
+      expect(find.text('JPG·PNG·WebP·GIF 사진만 쓸 수 있어요.'), findsOneWidget);
+      expect(composed, hasLength(1));
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: false));
+    });
+
+    testWidgets('다시 합성이 실패하면 앞 배경지로 되돌리고 알린다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      composeHolds = [];
+      await tapMineFrame(tester);
+      composeHolds!.single.completeError(StateError('decode'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('배경지를 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
+      expect(tester.getSemantics(frameThumb(XmasFrame.snowNight)),
+          isSemantics(isSelected: true));
+      expect(made.single.debugDisposed, isFalse, reason: '다시 누르면 고른 이미지를 쓴다');
+      composeHolds = null;
+      await tapMineFrame(tester);
+      expect(picker.pickCalls, 1);
+      expect(composed.last.style.backdrop, same(made.single));
+    });
+
+    testWidgets('내 이미지를 읽는 동안에는 다른 배경지를 누를 수 없다(끝난 뒤 선택이 뒤집히지 않게)', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      decodeHold = Completer<void>();
+      await tapMineFrame(tester);
+      await tapFrame(tester, XmasFrame.snowman);
+      await tester.pump();
+      expect(composed, hasLength(1), reason: '읽는 중에는 배경지를 바꾸지 않는다');
+      decodeHold!.complete();
+      await settle(tester);
+      expect(composed.last.style.backdrop, same(made.single));
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: true));
+    });
+
+    testWidgets('다시 찍어도 고른 내 이미지 배경지로 새 결과를 만들고, 떠나면 놓아준다', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await tapMineFrame(tester);
+      await tester.tap(find.text('다시 찍기'));
+      await tester.pump();
+      await shootAll(tester);
+      expect(composed.last.style.backdrop, same(made.single));
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: true));
+      await tester.pumpWidget(const SizedBox());
+      expect(made.single.debugDisposed, isTrue);
+    });
+  });
+
   group('화면 크기별 배치', () {
     const tablets = [
       Size(1024, 1366), // iPad 세로
@@ -1397,11 +1851,11 @@ void main() {
     Future<void> walk(WidgetTester tester, Size size,
         {required bool wide}) async {
       await pump(tester, size: size);
-      expect(tester.takeException(), isNull, reason: '$size 프레임 고르기');
-      expect(tester.getRect(find.text('촬영 시작')).bottom,
-          lessThanOrEqualTo(size.height));
       await startCapture(tester);
       expect(tester.takeException(), isNull, reason: '$size 촬영');
+      final timer = tester.getRect(find.text('10초'));
+      expect(timer.bottom, lessThanOrEqualTo(size.height));
+      expect(timer.right, lessThanOrEqualTo(size.width));
       final preview = tester.getRect(find.byKey(const Key('fake-preview')));
       final shutterRect = tester.getRect(shutter);
       expect(preview.width / preview.height, closeTo(4 / 3, 0.01),
@@ -1439,9 +1893,24 @@ void main() {
       expect(strip.bottom, lessThanOrEqualTo(size.height));
       expect(strip.height / strip.width, closeTo(3, 0.05));
       expect(save.bottom, lessThanOrEqualTo(size.height));
-      final frameSwatch = tester.getRect(find.text('산타 레드'));
+      final frameSwatch = tester.getRect(frameThumb(XmasFrame.values.first));
       expect(frameSwatch.left, greaterThanOrEqualTo(strip.right),
           reason: '$size: 편집 도구는 스트립 오른쪽');
+      // 배경지 고르기가 도구 맨 위에 있다(필터·스티커보다 위).
+      expect(frameSwatch.bottom,
+          lessThanOrEqualTo(tester.getRect(find.byKey(const Key('photobooth-filter-mono'))).top));
+      expect(frameSwatch.top, greaterThanOrEqualTo(0));
+      final mine = find.byKey(const Key('photobooth-sticker-my-image'));
+      await tester.ensureVisible(mine);
+      await tester.pump();
+      expect(tester.getRect(mine).right, lessThanOrEqualTo(size.width),
+          reason: '$size: 내 이미지 스티커 버튼');
+      final mineFrame = find.byKey(const Key('photobooth-frame-my-image'));
+      await tester.ensureVisible(mineFrame);
+      await tester.pump();
+      expect(tester.getRect(mineFrame).right, lessThanOrEqualTo(size.width),
+          reason: '$size: 내 이미지 배경지');
+      expect(tester.takeException(), isNull);
       if (wide) {
         expect(save.left, greaterThanOrEqualTo(strip.right));
         expect(strip.height, greaterThan(size.height * 0.55));

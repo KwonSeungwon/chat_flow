@@ -47,9 +47,43 @@ void main() {
   final date = DateTime(2026, 12, 25);
   const gray = Color(0xFF8A9099);
 
-  test('크리스마스 스티커 다섯 가지', () {
-    expect(StickerKind.values.map((k) => k.label),
-        ['루돌프 코', '산타 모자', '사슴뿔', '리본', '별']);
+  test('크리스마스 스티커 여덟 가지(배경지 테마에 맞춘 눈사람·하트·선물상자 포함) + 내 이미지', () {
+    expect(StickerKind.values.map((k) => k.label), [
+      '루돌프 코',
+      '산타 모자',
+      '사슴뿔',
+      '리본',
+      '별',
+      '눈사람',
+      '하트',
+      '선물상자',
+      '내 이미지'
+    ]);
+    expect(StickerKind.presets, hasLength(8));
+    expect(StickerKind.presets, isNot(contains(StickerKind.myImage)));
+  });
+
+  test('새 스티커도 그린 자리에 색이 들어간다', () async {
+    final s = await _solid(gray);
+    for (final k in [
+      StickerKind.snowman,
+      StickerKind.heart,
+      StickerKind.gift
+    ]) {
+      final px = await _decode(
+          await composeStrip([s, s, s, s], XmasFrame.snowNight, date,
+              stickers: [
+                PlacedSticker(
+                    id: 1,
+                    kind: k,
+                    cell: 1,
+                    center: const Offset(0.5, 0.5),
+                    width: 0.4)
+              ]));
+      final v = px.at(_inCell(1, 0.5, 0.5));
+      final far = px.at(_inCell(1, 0.08, 0.1));
+      expect(v, isNot(far), reason: '${k.name}: 가운데가 회색 바탕과 달라야 한다');
+    }
   });
 
   test('PlacedSticker는 크기와 위치를 칸 안 범위로 묶는다', () {
@@ -149,6 +183,106 @@ void main() {
     });
   });
 
+  group('내 이미지 스티커', () {
+    late List<ui.Image> shots;
+    late ui.Image mine;
+    setUpAll(() async {
+      final s = await _solid(gray);
+      shots = [s, s, s, s];
+      // 왼쪽 절반 불투명 자홍, 오른쪽 절반 투명(투명 PNG 캐릭터 같은 경우).
+      final r = ui.PictureRecorder();
+      Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 50, 100),
+          Paint()..color = const Color(0xFFFF00FF));
+      final p = r.endRecording();
+      mine = await p.toImage(100, 100);
+      p.dispose();
+    });
+
+    bool isMagenta(List<int> p) => p[0] > 200 && p[1] < 60 && p[2] > 200;
+
+    PlacedSticker placed({int cell = 1}) => PlacedSticker(
+        id: 5,
+        kind: StickerKind.myImage,
+        image: mine,
+        cell: cell,
+        center: const Offset(0.5, 0.5),
+        width: 0.4);
+
+    test('크기 비율은 이미지 비율을 따른다', () async {
+      final r = ui.PictureRecorder();
+      Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 10, 20), Paint());
+      final p = r.endRecording();
+      final tall = await p.toImage(10, 20);
+      p.dispose();
+      final s = PlacedSticker(
+          id: 1,
+          kind: StickerKind.myImage,
+          image: tall,
+          cell: 0,
+          center: const Offset(0.5, 0.5),
+          width: 0.2);
+      final size = s.sizeIn(StripLayout.cells[0]);
+      expect(size.height, closeTo(size.width * 2, 0.001));
+      tall.dispose();
+    });
+
+    test('이미지가 칸 좌표 자리에 들어가고 투명한 곳은 사진이 비친다', () async {
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.snowNight, date,
+          stickers: [placed()]));
+      // 스티커 폭은 칸 폭의 0.4 → 칸 x 0.3..0.7. 왼쪽 절반(0.3..0.5)만 불투명.
+      expect(isMagenta(px.at(_inCell(1, 0.4, 0.5))), isTrue);
+      final clear = px.at(_inCell(1, 0.6, 0.5));
+      expect(isMagenta(clear), isFalse, reason: '투명한 오른쪽은 회색 사진: $clear');
+      expect((clear[0] - 0x8A).abs() < 12, isTrue, reason: '$clear');
+      expect(isMagenta(px.at(_inCell(0, 0.4, 0.5))), isFalse);
+    });
+
+    test('배경지·필터를 바꿔 다시 합성해도 같은 자리에 있다', () async {
+      final px = await _decode(await composeStrip(
+          shots, XmasFrame.crayon, date,
+          filter: PhotoFilter.mono, snowSeed: 3, stickers: [placed()]));
+      expect(isMagenta(px.at(_inCell(1, 0.4, 0.5))), isTrue,
+          reason: '스티커는 필터를 먹지 않는다');
+    });
+
+    test('얼굴에 맞추면 얼굴 바깥쪽 옆에 얼굴만 한 크기로 놓는다(둘이 나란히 서도 가운데서 겹치지 않게)', () {
+      const left = Rect.fromLTWH(0.2, 0.3, 0.2, 0.4);
+      const right = Rect.fromLTWH(0.6, 0.3, 0.2, 0.4);
+      final a = placeOnFace(StickerKind.myImage, 2, left, id: 1, image: mine);
+      final b = placeOnFace(StickerKind.myImage, 2, right, id: 2, image: mine);
+      expect(a.image, same(mine));
+      expect(a.center.dx, lessThan(left.left), reason: '왼쪽 사람은 왼쪽 바깥');
+      expect(b.center.dx, greaterThan(right.right), reason: '오른쪽 사람은 오른쪽 바깥');
+      expect(a.width, inInclusiveRange(left.width * 0.6, left.width * 1.2));
+      // 칸 가장자리에 붙은 얼굴은 바깥 여백이 모자라 안쪽에 놓는다.
+      const edge = Rect.fromLTWH(0.02, 0.3, 0.25, 0.4);
+      final c = placeOnFace(StickerKind.myImage, 2, edge, id: 3, image: mine);
+      expect(c.center.dx, greaterThan(edge.right));
+    });
+
+    test('같은 이미지를 쓴 스티커끼리만 같다고 본다', () async {
+      final r = ui.PictureRecorder();
+      Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 10, 10), Paint());
+      final p = r.endRecording();
+      final other = await p.toImage(100, 100);
+      p.dispose();
+      final a = placed();
+      expect(a, placed());
+      expect(
+          a,
+          isNot(PlacedSticker(
+              id: 5,
+              kind: StickerKind.myImage,
+              image: other,
+              cell: 1,
+              center: const Offset(0.5, 0.5),
+              width: 0.4)));
+      expect(a.moveBy(const Offset(0.1, 0)).image, same(mine));
+      other.dispose();
+    });
+  });
+
   group('얼굴 위치에 맞춰 놓기', () {
     // 칸 정규 좌표의 얼굴(가운데, 칸 폭의 30%).
     const face = Rect.fromLTWH(0.35, 0.3, 0.3, 0.4);
@@ -171,6 +305,19 @@ void main() {
       }
       final star = placeOnFace(StickerKind.star, 0, face, id: 1);
       expect(star.center.dy, lessThan(face.top));
+    });
+
+    test('하트는 볼, 눈사람·선물상자는 얼굴 옆에 얼굴보다 작게', () {
+      final h = placeOnFace(StickerKind.heart, 0, face, id: 1);
+      expect(h.center.dy, inExclusiveRange(face.center.dy, face.bottom));
+      expect(h.width, lessThan(face.width * 0.5));
+      for (final k in [StickerKind.snowman, StickerKind.gift]) {
+        final s = placeOnFace(k, 0, face, id: 1);
+        expect(s.center.dx,
+            isNot(inInclusiveRange(face.left + 0.02, face.right - 0.02)),
+            reason: '${k.name}: 얼굴을 가리지 않게 옆에');
+        expect(s.width, lessThan(face.width * 1.2), reason: k.name);
+      }
     });
 
     test('리본은 머리 옆 위', () {

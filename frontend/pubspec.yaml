@@ -1,7 +1,7 @@
 name: gossiplog
 description: Gossiplog - Real-time Chat Application
 publish_to: 'none'
-version: 3.0.11+13
+version: 3.0.12+14
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

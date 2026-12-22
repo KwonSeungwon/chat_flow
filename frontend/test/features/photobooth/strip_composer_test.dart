@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 
 /// 단색 사각형(선택적으로 다른 색 띠)을 그린 원본 사진을 만든다.
@@ -192,13 +194,177 @@ void main() {
     });
   });
 
+  group('배경지 7종', () {
+    test('이름과 순서', () {
+      expect(XmasFrame.values.map((f) => f.label), [
+        '눈 오는 밤',
+        '산타 레드',
+        '스노우 화이트',
+        '눈사람',
+        '하트',
+        '몽글 친구들',
+        '크레용 낙서',
+      ]);
+    });
+
+    // WCAG 상대 휘도 대비.
+    double contrast(Color a, Color b) {
+      double lum(Color c) {
+        double ch(double v) => v <= 0.03928
+            ? v / 12.92
+            : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      }
+
+      final la = lum(a), lb = lum(b);
+      return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+    }
+
+    for (final f in XmasFrame.values) {
+      test('${f.label}: 1200x3600, 문구 띠 바탕과 문구·날짜 대비', () async {
+        final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+        final d = await _decode(await composeStrip(shots, f, date,
+            snowSeed: 1225, caption: '우리 둘의 첫 크리스마스 이브 기념사진'));
+        expect(d.width, 1200);
+        expect(d.height, 3600);
+        // 문구 줄 위아래(글자가 없는 띠)에서 바탕색을 여러 점 모아 가운뎃값을 쓴다.
+        // 장식이 한두 점에 걸려도 결과가 흔들리지 않는다.
+        final top = StripLayout.captionTop;
+        final samples = <Color>[
+          for (var x = 300.0; x <= 900; x += 25) ...[
+            d.at(x, top + 22),
+            d.at(x, 3588),
+          ],
+        ]..sort((a, b) => contrast(a, const Color(0xFF000000))
+            .compareTo(contrast(b, const Color(0xFF000000))));
+        final backdrop = samples[samples.length ~/ 2];
+        expect(contrast(f.ink, backdrop), greaterThanOrEqualTo(4.5),
+            reason: '${f.label} 문구 $backdrop');
+        expect(contrast(f.subInk, backdrop), greaterThanOrEqualTo(3),
+            reason: '${f.label} 날짜·gossiplog $backdrop');
+      });
+    }
+  });
+
+  group('내 이미지 배경지', () {
+    double contrast(Color a, Color b) {
+      double lum(Color c) {
+        double ch(double v) => v <= 0.03928
+            ? v / 12.92
+            : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      }
+
+      final la = lum(a), lb = lum(b);
+      return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+    }
+
+    test('1200x3600에 cover로 깐다(찌그러뜨리지 않고 가운데를 잘라 채운다)', () async {
+      // 600x600 정사각형: 초록 | 빨강(200..300) | 파랑(300..400) | 초록.
+      // 1:3 스트립에 cover면 가운데 200..400만 보여 왼쪽은 빨강, 오른쪽은 파랑이고 초록은 없다.
+      final r = ui.PictureRecorder();
+      final c = Canvas(r);
+      c.drawRect(const Rect.fromLTWH(0, 0, 600, 600), Paint()..color = _green);
+      c.drawRect(const Rect.fromLTWH(200, 0, 100, 600), Paint()..color = _red);
+      c.drawRect(const Rect.fromLTWH(300, 0, 100, 600), Paint()..color = _blue);
+      final p = r.endRecording();
+      final bg = await p.toImage(600, 600);
+      p.dispose();
+      final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+      final d = await _decode(await composeStrip(shots, XmasFrame.heart, date,
+          backdrop: bg));
+      expect([d.width, d.height], [1200, 3600]);
+      for (final y in [50.0, 1800.0, 3000.0]) {
+        expect(_close(d.at(30, y), _red), isTrue, reason: '왼쪽 여백 y=$y ${d.at(30, y)}');
+        expect(_close(d.at(1170, y), _blue), isTrue,
+            reason: '오른쪽 여백 y=$y ${d.at(1170, y)}');
+      }
+      bg.dispose();
+    });
+
+    for (final (name, fill) in [
+      ('밝은 이미지', const Color(0xFFFFFFFF)),
+      ('어두운 이미지', const Color(0xFF000000)),
+      ('노란 이미지', const Color(0xFFFFE45C)),
+    ]) {
+      test('$name: 문구 판 위 문구 4.5:1·날짜 3:1, 칸 테두리는 흰색', () async {
+        final bg = await _shot(900, 1600, fill);
+        final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+        final d = await _decode(await composeStrip(
+            shots, XmasFrame.snowWhite, date,
+            backdrop: bg, caption: '우리 둘의 첫 크리스마스 이브 기념사진'));
+        final top = StripLayout.captionTop;
+        // 판 안에서 글자가 없는 위·아래 줄을 모아 가운뎃값을 쓴다.
+        final samples = <Color>[
+          for (var x = 300.0; x <= 900; x += 25) ...[
+            d.at(x, top + 26),
+            d.at(x, 3566),
+          ],
+        ]..sort((a, b) => contrast(a, const Color(0xFF000000))
+            .compareTo(contrast(b, const Color(0xFF000000))));
+        final panel = samples[samples.length ~/ 2];
+        expect(contrast(myBackdropInk, panel), greaterThanOrEqualTo(4.5),
+            reason: '$name 문구 $panel');
+        expect(contrast(myBackdropSubInk, panel), greaterThanOrEqualTo(3),
+            reason: '$name 날짜 $panel');
+        // 칸 왼쪽 테두리(칸 가운데 높이) — 사진(빨강)과 배경 사이 흰 선.
+        final cell = StripLayout.cells[1];
+        final line = d.at(cell.left, cell.center.dy);
+        expect(line.r > 0.9 && line.g > 0.9 && line.b > 0.9, isTrue,
+            reason: '$name 칸 테두리 $line');
+        bg.dispose();
+      });
+    }
+
+    test('사진·필터·눈·스티커 위치는 배경지와 상관없이 그대로', () async {
+      final bg = await _shot(300, 900, const Color(0xFF223344));
+      final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+      final d = await _decode(
+          await composeStrip(shots, XmasFrame.snowNight, date, backdrop: bg));
+      final c = StripLayout.cells[2].center;
+      expect(_close(d.at(c.dx, c.dy), _red), isTrue);
+      bg.dispose();
+    });
+
+    test('StripStyle: 배경지 이미지는 같은 핸들일 때만 같고, 스티커를 빼도 남는다', () async {
+      final a = await _shot(10, 30, _red), b = await _shot(10, 30, _red);
+      expect(StripStyle(backdrop: a), StripStyle(backdrop: a));
+      expect(StripStyle(backdrop: a), isNot(StripStyle(backdrop: b)));
+      expect(StripStyle(backdrop: a), isNot(const StripStyle()));
+      expect(StripStyle(backdrop: a).withoutStickers().backdrop, same(a));
+      final cloned = StripStyle(backdrop: a).withClonedImages();
+      expect(cloned.backdrop!.isCloneOf(a), isTrue);
+      cloned.disposeImages();
+      expect(a.debugDisposed, isFalse);
+      a.dispose();
+      b.dispose();
+    });
+
+    test('clone 도중 놓인 이미지를 만나면 앞서 만든 clone을 놓아주고 다시 던진다', () async {
+      final ok = await _shot(10, 10, _red);
+      final gone = await _shot(10, 10, _red);
+      gone.dispose();
+      PlacedSticker mine(int id, ui.Image img) => PlacedSticker(
+          id: id,
+          kind: StickerKind.myImage,
+          image: img,
+          cell: 0,
+          center: const Offset(0.5, 0.5));
+      final style = StripStyle(stickers: [mine(1, ok), mine(2, gone)]);
+      expect(style.withClonedImages, throwsA(anything));
+      expect(ok.debugGetOpenHandleStackTraces(), hasLength(1),
+          reason: '먼저 만든 clone이 남지 않는다');
+      ok.dispose();
+    });
+  });
+
   test('날짜 문구는 YYYY.MM.DD', () {
     expect(stripDateLabel(DateTime(2026, 12, 5)), '2026.12.05');
   });
 
   // 눈으로 확인할 PNG. XMAS_PREVIEW_DIR가 있을 때만 쓴다.
   final outDir = Platform.environment['XMAS_PREVIEW_DIR'];
-  test('프레임 3종 미리보기 PNG 저장',
+  test('배경지 7종 미리보기 PNG 저장',
       skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null, () async {
     final font =
         await rootBundle.load('assets/google_fonts/NotoSansKR-Bold.ttf');

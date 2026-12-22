@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import 'frame_themes.dart';
 import 'strip_composer.dart';
 
 // 프레임 장식. 모두 1200x3600 좌표계에서 직접 그린다(이미지 에셋 없음).
@@ -60,6 +61,14 @@ void paintBackdrop(Canvas canvas, XmasFrame frame) {
           rnd.nextDouble(),
         );
       }
+    case XmasFrame.snowman:
+      snowmanBackdrop(canvas);
+    case XmasFrame.heart:
+      heartBackdrop(canvas);
+    case XmasFrame.mongle:
+      mongleBackdrop(canvas);
+    case XmasFrame.crayon:
+      crayonBackdrop(canvas);
   }
 }
 
@@ -77,10 +86,19 @@ void paintForeground(Canvas canvas, XmasFrame frame) {
     case XmasFrame.snowWhite:
       _ornaments(canvas);
       holly(canvas, Offset(last.right - 12, last.bottom - 12), 0.9, -0.5);
+    case XmasFrame.snowman:
+      snowmanForeground(canvas);
+    case XmasFrame.heart:
+      heartForeground(canvas);
+    case XmasFrame.mongle:
+      mongleForeground(canvas);
+    case XmasFrame.crayon:
+      crayonForeground(canvas);
   }
 }
 
-/// "Merry Christmas" 양옆의 작은 장식.
+/// "Merry Christmas" 양옆의 작은 장식. 눈사람·몽글 친구들·크레용 낙서는 문구 띠
+/// 양 끝에 캐릭터·그림이 서 있어서 따로 두지 않는다(긴 문구와 겹치지 않게).
 void paintCaptionAccents(Canvas canvas, XmasFrame frame, Rect title) {
   final y = title.center.dy + 4;
   final left = Offset(title.left - 86, y);
@@ -93,6 +111,13 @@ void paintCaptionAccents(Canvas canvas, XmasFrame frame, Rect title) {
     case XmasFrame.snowWhite:
       holly(canvas, left, 0.62, 0);
       holly(canvas, right, 0.62, 0);
+    case XmasFrame.heart:
+      heartCaptionAccent(canvas, left);
+      heartCaptionAccent(canvas, right);
+    case XmasFrame.snowman:
+    case XmasFrame.mongle:
+    case XmasFrame.crayon:
+      break;
   }
 }
 
