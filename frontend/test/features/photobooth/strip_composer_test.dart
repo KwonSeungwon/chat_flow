@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gossiplog/features/photobooth/stickers.dart';
 import 'package:gossiplog/features/photobooth/strip_composer.dart';
 
 /// 단색 사각형(선택적으로 다른 색 띠)을 그린 원본 사진을 만든다.
@@ -337,6 +338,23 @@ void main() {
       expect(a.debugDisposed, isFalse);
       a.dispose();
       b.dispose();
+    });
+
+    test('clone 도중 놓인 이미지를 만나면 앞서 만든 clone을 놓아주고 다시 던진다', () async {
+      final ok = await _shot(10, 10, _red);
+      final gone = await _shot(10, 10, _red);
+      gone.dispose();
+      PlacedSticker mine(int id, ui.Image img) => PlacedSticker(
+          id: id,
+          kind: StickerKind.myImage,
+          image: img,
+          cell: 0,
+          center: const Offset(0.5, 0.5));
+      final style = StripStyle(stickers: [mine(1, ok), mine(2, gone)]);
+      expect(style.withClonedImages, throwsA(anything));
+      expect(ok.debugGetOpenHandleStackTraces(), hasLength(1),
+          reason: '먼저 만든 clone이 남지 않는다');
+      ok.dispose();
     });
   });
 

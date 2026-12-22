@@ -140,16 +140,33 @@ class StripStyle {
 
   /// 내 이미지를 clone한 같은 꾸미기. 합성이 끝나기 전에 화면이 원본을 놓아줘도
   /// 합성은 이 핸들로 끝까지 그린다. 다 쓰면 [disposeImages]로 놓아준다.
-  StripStyle withClonedImages() => StripStyle(
-      frame: frame,
-      caption: caption,
-      filter: filter,
-      snowSeed: snowSeed,
-      stickers: [
-        for (final s in stickers)
-          if (s.image case final img?) s.withImage(img.clone()) else s
-      ],
-      backdrop: backdrop?.clone());
+  /// 도중에 이미 놓인 이미지를 만나면 앞서 만든 clone을 놓아주고 다시 던진다.
+  StripStyle withClonedImages() {
+    final made = <ui.Image>[];
+    ui.Image hold(ui.Image img) {
+      final c = img.clone();
+      made.add(c);
+      return c;
+    }
+
+    try {
+      return StripStyle(
+          frame: frame,
+          caption: caption,
+          filter: filter,
+          snowSeed: snowSeed,
+          stickers: [
+            for (final s in stickers)
+              if (s.image case final img?) s.withImage(hold(img)) else s
+          ],
+          backdrop: backdrop == null ? null : hold(backdrop!));
+    } catch (_) {
+      for (final i in made) {
+        i.dispose();
+      }
+      rethrow;
+    }
+  }
 
   void disposeImages() {
     for (final s in stickers) {

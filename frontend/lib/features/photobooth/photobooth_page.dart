@@ -114,6 +114,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   // 이번 세션에 고른 내 이미지 스티커(최근 8장). 화면을 떠나면 모두 놓아준다.
   final _stickerImages = UserImageShelf();
   bool _pickingImage = false;
+  // 얼굴을 찾는 동안 붙이려고 기다리는 내 이미지. 그동안 선반이 놓아주지 않게 한다.
+  ui.Image? _placingImage;
   // 내 이미지 배경지. 다른 배경지로 바꿔도 고른 이미지는 남겨 두었다가 다시 누르면 쓴다.
   ui.Image? _backdrop;
   bool _useBackdrop = false;
@@ -503,6 +505,15 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   /// 얼굴이 없으면 고른 칸 가운데에 놓는다. 인식은 처음 쓸 때만 모델을 불러온다.
   Future<void> _addSticker(StickerKind kind, {ui.Image? image}) async {
     if (_findingFaces) return;
+    _placingImage = image;
+    try {
+      await _placeSticker(kind, image);
+    } finally {
+      if (identical(_placingImage, image)) _placingImage = null;
+    }
+  }
+
+  Future<void> _placeSticker(StickerKind kind, ui.Image? image) async {
     final finder = ref.read(faceFinderProvider);
     if (_autoFace && finder != null) {
       final sources = _sources;
@@ -541,6 +552,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Set<ui.Image> get _stickerImagesInUse => {
         for (final s in [..._stickers, ..._stripStyle.stickers])
           if (s.image case final img?) img,
+        if (_placingImage case final img?) img,
       };
 
   /// 고른 내 이미지 배경지와 화면의 저장본에 들어간 배경지.
@@ -591,11 +603,13 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       }
       return img;
     } on PhotoRejected catch (e) {
-      if (!_disposed) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (!_disposed) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
     } catch (_) {
       if (!_disposed) {
-        messenger.showSnackBar(const SnackBar(
-            content: Text('이미지를 읽지 못했어요. 다른 이미지를 골라 주세요.')));
+        messenger.showSnackBar(
+            const SnackBar(content: Text('이미지를 읽지 못했어요. 다른 이미지를 골라 주세요.')));
       }
     } finally {
       if (!_disposed) setState(() => _pickingImage = false);
@@ -651,7 +665,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   }
 
   void _changeResultFrame(XmasFrame f) {
-    if (f == _frame && !_useBackdrop) return;
+    // 내 이미지를 읽는 동안 바꾸면 읽기가 끝난 뒤 선택이 뒤집힌다.
+    if (_pickingImage || (f == _frame && !_useBackdrop)) return;
     setState(() {
       _frame = f;
       _useBackdrop = false;
@@ -1509,7 +1524,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           onPick: _addSticker,
           userImages: _stickerImages.images,
           onAddUserImage: _addUserImageSticker,
-          onPickUserImage: (img) => _addSticker(StickerKind.myImage, image: img),
+          onPickUserImage: (img) =>
+              _addSticker(StickerKind.myImage, image: img),
         ),
         if (canAuto)
           Padding(

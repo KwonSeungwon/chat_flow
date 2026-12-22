@@ -1477,11 +1477,13 @@ void main() {
     late List<ui.Image> made;
     late List<int> maxSides;
     late bool decodeFails;
+    Completer<void>? decodeHold;
 
     setUp(() {
       made = [];
       maxSides = [];
       decodeFails = false;
+      decodeHold = null;
     });
 
     /// 도형을 그린 테스트 이미지를 디코드 결과로 돌려준다(실제 디코드는 user_images_test).
@@ -1498,6 +1500,7 @@ void main() {
       });
       return (bytes, maxSide) async {
         maxSides.add(maxSide);
+        if (decodeHold != null) await decodeHold!.future;
         if (decodeFails) throw Exception('codec');
         final img = pool[made.length];
         made.add(img);
@@ -1661,6 +1664,44 @@ void main() {
       expect(made.any((i) => i.debugDisposed), isFalse);
     });
 
+    testWidgets('얼굴을 찾는 동안 다른 합성이 끝나 상한을 정리해도 붙이고 있는 이미지는 놓아주지 않는다', (tester) async {
+      picker.pickCount = 1;
+      // 인식이 늘 실패해 얼굴을 기억하지 않는다(누를 때마다 다시 찾는다).
+      final finder = _FakeFaces((i) => null);
+      await pump(tester,
+          size: const Size(1366, 1024),
+          faces: finder,
+          decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      for (var i = 0; i < 8; i++) {
+        await pickMine(tester);
+      }
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers, hasLength(8));
+      // 8장이 붙은 채 마지막 것을 옮겨 디바운스 합성을 걸어 두고, 9번째를 고른다.
+      final last = composed.last.style.stickers.last;
+      final r = tester.getRect(find.byKey(const Key('photobooth-sticker-canvas')));
+      await tester.dragFrom(
+          r.topLeft + last.centerIn(StripLayout.cells[last.cell]) * (r.width / 1200),
+          const Offset(40, 0));
+      finder.hold = Completer<void>();
+      final before = composed.length;
+      await pickMine(tester);
+      await tester.pump(debounce); // 옮긴 것을 넣는 합성이 끝나고 상한 정리
+      await tester.pump();
+      expect(composed.length, before + 1, reason: '옮긴 것을 넣는 합성이 끝났다');
+      expect(made.last.debugDisposed, isFalse, reason: '붙이는 중인 이미지');
+      finder.hold!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers, hasLength(9));
+      expect(made.any((i) => i.debugDisposed), isFalse);
+    });
+
     testWidgets('다시 찍으면 스티커는 비우고 세션 썸네일은 남긴다', (tester) async {
       picker.pickCount = 1;
       await pump(tester, decoder: await fakeDecoder(tester));
@@ -1764,6 +1805,21 @@ void main() {
       await tapMineFrame(tester);
       expect(picker.pickCalls, 1);
       expect(composed.last.style.backdrop, same(made.single));
+    });
+
+    testWidgets('내 이미지를 읽는 동안에는 다른 배경지를 누를 수 없다(끝난 뒤 선택이 뒤집히지 않게)', (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      decodeHold = Completer<void>();
+      await tapMineFrame(tester);
+      await tapFrame(tester, XmasFrame.snowman);
+      await tester.pump();
+      expect(composed, hasLength(1), reason: '읽는 중에는 배경지를 바꾸지 않는다');
+      decodeHold!.complete();
+      await settle(tester);
+      expect(composed.last.style.backdrop, same(made.single));
+      expect(tester.getSemantics(mineFrame), isSemantics(isSelected: true));
     });
 
     testWidgets('다시 찍어도 고른 내 이미지 배경지로 새 결과를 만들고, 떠나면 놓아준다', (tester) async {
