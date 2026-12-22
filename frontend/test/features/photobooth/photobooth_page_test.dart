@@ -282,8 +282,8 @@ void main() {
     expect(find.text('다시 찍기'), findsOneWidget);
     // 결과 화면에선 카메라를 끈다.
     expect(cameras.single.disposed, isTrue);
-    // 결과 화면에 배경지가 모두 있고 첫 번째가 골라져 있다.
-    expect(XmasFrame.values, hasLength(3));
+    // 결과 화면에 배경지 7종이 모두 있고 첫 번째가 골라져 있다.
+    expect(XmasFrame.values, hasLength(7));
     for (final f in XmasFrame.values) {
       expect(frameThumb(f), findsOneWidget);
       expect(tester.getSemantics(frameThumb(f)),
@@ -589,10 +589,10 @@ void main() {
     expect(composed.single.mirror, isFalse); // 고른 사진은 원래 방향 그대로
     expect(find.text('저장'), findsOneWidget);
     // 찍은 경우와 같은 결과 화면: 배경지를 고르면 고른 사진으로 다시 합성한다.
-    await tapFrame(tester, XmasFrame.snowWhite);
+    await tapFrame(tester, XmasFrame.heart);
     await tester.pump();
     await tester.pump();
-    expect(composed.last.frame, XmasFrame.snowWhite);
+    expect(composed.last.frame, XmasFrame.heart);
     expect(composed.last.shots, composed.first.shots);
     expect(composed.last.mirror, isFalse);
   });
@@ -703,17 +703,17 @@ void main() {
     await tester.pump();
     expect(composed, hasLength(3));
 
-    await tapFrame(tester, XmasFrame.snowWhite);
+    await tapFrame(tester, XmasFrame.snowman);
     await tester.pump();
     await tester.pump();
     expect(composed, hasLength(4));
-    expect(composed.last.frame, XmasFrame.snowWhite);
+    expect(composed.last.frame, XmasFrame.snowman);
     expect(composed.last.style.filter, PhotoFilter.candle);
     expect(composed.last.caption, '둘이서');
     expect(composed.last.style.snowSeed, composed.first.style.snowSeed);
-    expect(tester.getSemantics(frameThumb(XmasFrame.snowWhite)),
+    expect(tester.getSemantics(frameThumb(XmasFrame.snowman)),
         isSemantics(isSelected: true));
-    expect(find.text(XmasFrame.snowWhite.label), findsOneWidget);
+    expect(find.text(XmasFrame.snowman.label), findsOneWidget);
     expect(composed.last.shots, composed.first.shots, reason: '같은 사진');
     expect(composed.last.mirror, composed.first.mirror);
     expect(composed.last.date, composed.first.date, reason: '날짜도 그대로');

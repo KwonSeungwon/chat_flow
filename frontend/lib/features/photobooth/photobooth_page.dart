@@ -1347,22 +1347,25 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         ),
         SizedBox(
           height: thumbWidth * 3 + ring * 2,
-          child: ListView.separated(
+          // 일곱 장뿐이라 한 번에 만든다(화면 밖 썸네일도 접근성 트리에 남는다).
+          child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            itemCount: XmasFrame.values.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 6),
-            itemBuilder: (context, i) {
-              final f = XmasFrame.values[i];
-              return _FrameThumb(
-                frame: f,
-                selected: f == _frame,
-                width: thumbWidth,
-                date: date,
-                fontFamily: fontFamily,
-                caption: _stripStyle.caption,
-                onTap: () => _changeResultFrame(f),
-              );
-            },
+            child: Row(
+              children: [
+                for (final f in XmasFrame.values) ...[
+                  if (f != XmasFrame.values.first) const SizedBox(width: 6),
+                  _FrameThumb(
+                    frame: f,
+                    selected: f == _frame,
+                    width: thumbWidth,
+                    date: date,
+                    fontFamily: fontFamily,
+                    caption: _stripStyle.caption,
+                    onTap: () => _changeResultFrame(f),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ],

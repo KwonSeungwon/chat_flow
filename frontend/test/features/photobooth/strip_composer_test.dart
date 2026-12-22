@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
@@ -192,13 +193,65 @@ void main() {
     });
   });
 
+  group('배경지 7종', () {
+    test('이름과 순서', () {
+      expect(XmasFrame.values.map((f) => f.label), [
+        '눈 오는 밤',
+        '산타 레드',
+        '스노우 화이트',
+        '눈사람',
+        '하트',
+        '몽글 친구들',
+        '크레용 낙서',
+      ]);
+    });
+
+    // WCAG 상대 휘도 대비.
+    double contrast(Color a, Color b) {
+      double lum(Color c) {
+        double ch(double v) => v <= 0.03928
+            ? v / 12.92
+            : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      }
+
+      final la = lum(a), lb = lum(b);
+      return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+    }
+
+    for (final f in XmasFrame.values) {
+      test('${f.label}: 1200x3600, 문구 띠 바탕과 문구·날짜 대비', () async {
+        final shots = [for (var i = 0; i < 4; i++) await _shot(400, 300, _red)];
+        final d = await _decode(await composeStrip(shots, f, date,
+            snowSeed: 1225, caption: '우리 둘의 첫 크리스마스 이브 기념사진'));
+        expect(d.width, 1200);
+        expect(d.height, 3600);
+        // 문구 줄 위아래(글자가 없는 띠)에서 바탕색을 여러 점 모아 가운뎃값을 쓴다.
+        // 장식이 한두 점에 걸려도 결과가 흔들리지 않는다.
+        final top = StripLayout.captionTop;
+        final samples = <Color>[
+          for (var x = 300.0; x <= 900; x += 25) ...[
+            d.at(x, top + 22),
+            d.at(x, 3588),
+          ],
+        ]..sort((a, b) => contrast(a, const Color(0xFF000000))
+            .compareTo(contrast(b, const Color(0xFF000000))));
+        final backdrop = samples[samples.length ~/ 2];
+        expect(contrast(f.ink, backdrop), greaterThanOrEqualTo(4.5),
+            reason: '${f.label} 문구 $backdrop');
+        expect(contrast(f.subInk, backdrop), greaterThanOrEqualTo(3),
+            reason: '${f.label} 날짜·gossiplog $backdrop');
+      });
+    }
+  });
+
   test('날짜 문구는 YYYY.MM.DD', () {
     expect(stripDateLabel(DateTime(2026, 12, 5)), '2026.12.05');
   });
 
   // 눈으로 확인할 PNG. XMAS_PREVIEW_DIR가 있을 때만 쓴다.
   final outDir = Platform.environment['XMAS_PREVIEW_DIR'];
-  test('프레임 3종 미리보기 PNG 저장',
+  test('배경지 7종 미리보기 PNG 저장',
       skip: outDir == null ? 'XMAS_PREVIEW_DIR 미설정' : null, () async {
     final font =
         await rootBundle.load('assets/google_fonts/NotoSansKR-Bold.ttf');

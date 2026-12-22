@@ -10,7 +10,8 @@ import 'photo_filter.dart';
 import 'snowfall.dart';
 import 'stickers.dart';
 
-/// 크리스마스 프레임 3종. 장식은 [paintStrip]이 캔버스에 직접 그린다.
+/// 크리스마스 배경지 7종. 장식은 [paintStrip]이 캔버스에 직접 그린다.
+/// 특정 캐릭터·브랜드를 흉내 내지 않은 자체 디자인이다(동물·낙서도 모두 오리지널).
 enum XmasFrame {
   snowNight(
     label: '눈 오는 밤',
@@ -38,6 +39,46 @@ enum XmasFrame {
     subInk: Color(0xFF7A88A6),
     cellLine: Color(0xFFD3DDEB),
     placeholder: Color(0xFFDCE5F1),
+    cellLineWidth: 3,
+  ),
+  snowman(
+    label: '눈사람',
+    background: Color(0xFF9CC3E6),
+    backgroundLow: Color(0xFFCFE3F4),
+    ink: Color(0xFF1D3A5F),
+    subInk: Color(0xFF4F6E91),
+    cellLine: Color(0xFFFFFFFF),
+    placeholder: Color(0xFFB7D3EC),
+  ),
+  heart(
+    label: '하트',
+    background: Color(0xFFF9C9D6),
+    backgroundLow: Color(0xFFF4AFC3),
+    ink: Color(0xFF8A1538),
+    subInk: Color(0xFF9B2F50),
+    cellLine: Color(0xFFFFFFFF),
+    placeholder: Color(0xFFF7D7E0),
+  ),
+  mongle(
+    label: '몽글 친구들',
+    background: Color(0xFFDCD3F2),
+    backgroundLow: Color(0xFFEEE8FA),
+    ink: Color(0xFF4B3B78),
+    subInk: Color(0xFF6E5E9C),
+    cellLine: Color(0xFFFFFFFF),
+    placeholder: Color(0xFFE6DFF6),
+    cellLineWidth: 10,
+  ),
+  crayon(
+    label: '크레용 낙서',
+    background: Color(0xFFFFF3C4),
+    backgroundLow: Color(0xFFFFEBA6),
+    ink: Color(0xFF1E3F8F),
+    subInk: Color(0xFF7B5317),
+    cellLine: Color(0xFF1E3F8F),
+    placeholder: Color(0xFFFBE7A1),
+    // 칸 테두리는 크레용 선으로 장식에서 따로 그린다.
+    cellLineWidth: 0,
   );
 
   const XmasFrame({
@@ -48,6 +89,7 @@ enum XmasFrame {
     required this.subInk,
     required this.cellLine,
     required this.placeholder,
+    this.cellLineWidth = 8,
   });
 
   final String label;
@@ -57,6 +99,9 @@ enum XmasFrame {
   final Color subInk;
   final Color cellLine;
   final Color placeholder;
+
+  /// 칸 테두리 굵기. 0이면 테두리를 그리지 않는다.
+  final double cellLineWidth;
 }
 
 /// 결과 화면에서 바꿀 수 있는 꾸미기 값. 바꾸면 같은 원본으로 다시 합성한다.
@@ -220,7 +265,7 @@ Future<Uint8List> composeStrip(
   }
 }
 
-/// 1200x3600 좌표계로 스트립을 그린다. [shots]가 없으면 빈 칸(프레임 고르기 미리보기).
+/// 1200x3600 좌표계로 스트립을 그린다. [shots]가 없으면 빈 칸(배경지 썸네일).
 void paintStrip(
   Canvas canvas, {
   required XmasFrame frame,
@@ -275,13 +320,15 @@ void paintStrip(
       paintCellSnow(canvas, cell, snowSeed, i);
       canvas.restore();
     }
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = frame == XmasFrame.snowWhite ? 3 : 8
-        ..color = frame.cellLine,
-    );
+    if (frame.cellLineWidth > 0) {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = frame.cellLineWidth
+          ..color = frame.cellLine,
+      );
+    }
   }
 
   paintForeground(canvas, frame);
