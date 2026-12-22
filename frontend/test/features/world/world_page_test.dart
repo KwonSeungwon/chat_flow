@@ -110,7 +110,7 @@ Future<void> _waitForGame(WidgetTester tester) async {
   expect(ready(), isTrue);
 }
 
-const _pickTitle = '어떤 학생으로 입학할래?';
+const _pickTitle = '어떤 요원으로 입소할까요?';
 
 FakeGameApi _newcomer() => _api()
   ..meResult = const GameMe(clearedCount: 0, total: 8, graduated: false);
@@ -120,6 +120,11 @@ void main() {
     dotenv.testLoad(fileInput: '');
     FlutterSecureStorage.setMockInitialValues({});
     rootBundle.clear();
+  });
+
+  testWidgets('app bar says 개발 위키던전 기지', (tester) async {
+    await _pump(tester, _api());
+    expect(find.text('개발 위키던전 기지'), findsOneWidget);
   });
 
   testWidgets('admin icon only for game admins', (tester) async {
@@ -173,9 +178,9 @@ void main() {
     _village.onFountainTapped!();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('광장 랭킹'), findsOneWidget);
+    expect(find.text('연병장 랭킹'), findsOneWidget);
     expect(find.text('alice'), findsOneWidget);
-    expect(find.text('던전 3곳'), findsOneWidget);
+    expect(find.text('구역 3곳'), findsOneWidget);
   });
 
   testWidgets('deep-linked dungeon keeps the village paused until popped',
@@ -206,13 +211,13 @@ void main() {
     final api = _newcomer();
     await _pump(tester, api, waitForGame: false);
     expect(find.text(_pickTitle), findsOneWidget);
-    expect(find.text('나중에 마을 메뉴에서 바꿀 수 있어요.'), findsOneWidget);
+    expect(find.text('나중에 기지 메뉴에서 바꿀 수 있어요.'), findsOneWidget);
     expect(_created, 0);
     expect(find.byType(GameWidget<VillageGame>), findsNothing);
 
-    await tester.tap(find.text('여학생'));
+    await tester.tap(find.text('여자 요원'));
     await tester.pump();
-    await tester.tap(find.text('이 학생으로 입학!'));
+    await tester.tap(find.text('이 요원으로 입소'));
     await tester.pump();
 
     expect(api.avatarCalls, [StudentLook.girl]);
@@ -228,8 +233,8 @@ void main() {
     final api = _newcomer()..avatarGate = gate.future;
     await _pump(tester, api, waitForGame: false);
 
-    await tester.tap(find.text('이 학생으로 입학!'));
-    await tester.tap(find.text('이 학생으로 입학!'), warnIfMissed: false);
+    await tester.tap(find.text('이 요원으로 입소'));
+    await tester.tap(find.text('이 요원으로 입소'), warnIfMissed: false);
     await tester.pump();
     expect(api.avatarCalls, [StudentLook.boy]);
 
@@ -243,10 +248,10 @@ void main() {
     final api = _newcomer()
       ..avatarError = GameApiException(GameApiException.offline);
     await _pump(tester, api, waitForGame: false);
-    await tester.tap(find.text('이 학생으로 입학!'));
+    await tester.tap(find.text('이 요원으로 입소'));
     await tester.pump();
     await tester.pump();
-    expect(find.textContaining('저장하지 못했다'), findsOneWidget);
+    expect(find.textContaining('저장하지 못했어요'), findsOneWidget);
     expect(find.text(_pickTitle), findsNothing);
     await _waitForGame(tester);
     expect(_village.look, StudentLook.boy);
@@ -258,7 +263,7 @@ void main() {
     await _pump(tester, api);
     final first = _village;
 
-    await tester.tap(find.byTooltip('마을 메뉴'));
+    await tester.tap(find.byTooltip('기지 메뉴'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('캐릭터 바꾸기'));
@@ -267,9 +272,9 @@ void main() {
     expect(find.text(_pickTitle), findsOneWidget);
     expect(first.paused, isTrue);
 
-    await tester.tap(find.text('여학생'));
+    await tester.tap(find.text('여자 요원'));
     await tester.pump();
-    await tester.tap(find.text('이 학생으로 입학!'));
+    await tester.tap(find.text('이 요원으로 입소'));
     await tester.pump();
     expect(api.avatarCalls, [StudentLook.girl]);
     expect(find.text(_pickTitle), findsNothing);
@@ -284,7 +289,7 @@ void main() {
     final api = _api();
     await _pump(tester, api);
     final first = _village;
-    await tester.tap(find.byTooltip('마을 메뉴'));
+    await tester.tap(find.byTooltip('기지 메뉴'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('캐릭터 바꾸기'));
@@ -303,7 +308,7 @@ void main() {
     final api = _api()..meError = GameApiException(GameApiException.offline);
     await _pump(tester, api);
     expect(find.text(_pickTitle), findsNothing);
-    expect(find.text('던전 정보를 불러오지 못했다'), findsOneWidget);
+    expect(find.text('작전 정보를 불러오지 못했어요'), findsOneWidget);
     expect(_village.look, StudentLook.boy);
     expect(_village.paused, isFalse);
 
@@ -333,7 +338,7 @@ void main() {
     expect(find.text(_pickTitle), findsOneWidget);
     expect(fallback.paused, isTrue);
 
-    await tester.tap(find.text('이 학생으로 입학!'));
+    await tester.tap(find.text('이 요원으로 입소'));
     await tester.pump();
     expect(api.avatarCalls, [StudentLook.boy]);
     expect(find.text(_pickTitle), findsNothing);

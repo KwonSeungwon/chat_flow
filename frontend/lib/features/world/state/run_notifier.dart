@@ -113,15 +113,15 @@ class RunState {
       );
 }
 
-const _offlineNotice = '연결이 끊겼다. 네트워크를 확인해 줘.';
-const _unavailableNotice = '던전 관리인이 자리를 비웠다. 잠시 뒤 다시 시도해 줘.';
-const _genericNotice = '알 수 없는 오류가 났다. 다시 시도해 줘.';
+const _offlineNotice = '연결이 끊겼어요. 네트워크를 확인해 주세요.';
+const _unavailableNotice = '작전 본부와 연락이 닿지 않아요. 잠시 뒤 다시 시도해 주세요.';
+const _genericNotice = '알 수 없는 오류가 났어요. 다시 시도해 주세요.';
 
 String _noticeFor(GameApiException e) => switch (e.code) {
       GameApiException.offline => _offlineNotice,
       GameApiException.unavailable => _unavailableNotice,
-      GameApiException.notCaught => '아직 잡지 못한 몬스터다. 던전에서 정답을 맞혀 잡아 봐.',
-      GameApiException.topicNotFound => '도감에 없는 몬스터다.',
+      GameApiException.notCaught => '아직 소탕하지 못한 버그예요. 작전 구역에서 정답을 맞혀 잡아 보세요.',
+      GameApiException.topicNotFound => '도감에 없는 버그예요.',
       _ => _genericNotice,
     };
 

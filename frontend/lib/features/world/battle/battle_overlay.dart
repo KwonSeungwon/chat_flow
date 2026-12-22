@@ -104,7 +104,7 @@ class BattleOverlay extends StatelessWidget {
                         ? '복습 $reviewNumber/$reviewTotal'
                         : encounter.monster.isBoss
                             ? '보스전'
-                            : '처치 $kills/$killsToBoss',
+                            : '소탕 $kills/$killsToBoss',
                     result: result,
                     look: look,
                   ),
@@ -405,38 +405,38 @@ class _MessageBox extends StatelessWidget {
     final (lead, tail, sub, nameColor) = switch (r) {
       null when boss => (
           '보스 ',
-          '${_josa(name, '이', '가')} 앞을 막아섰다!',
-          'HP를 0으로 만들면 이긴다!',
+          '${_josa(name, '이', '가')} 길을 막았어요!',
+          'HP를 0으로 만들면 이겨요.',
           const Color(0xFFD9466A),
         ),
       null => (
-          '야생의 ',
-          '${_josa(name, '이', '가')} 나타났다!',
-          '어떻게 대답할까?',
+          '전방에 ',
+          '${_josa(name, '이', '가')} 나타났어요!',
+          '어떻게 대응할까요?',
           const Color(0xFFE0565B),
         ),
       AnswerResult(correct: true, monsterDefeated: false) => (
           '',
-          '에게 공격이 먹혔다!',
-          '정답이다!',
+          '에게 공격이 먹혔어요!',
+          '정답이에요!',
           _okText,
         ),
       AnswerResult(correct: true, :final cleared, :final review) => (
           '',
-          '${_josa(name, '을', '를')} 물리쳤다!',
-          cleared && !review ? '던전을 정복했다!' : '정답이다!',
+          '${_josa(name, '을', '를')} 소탕했어요!',
+          cleared && !review ? '구역을 확보했어요!' : '정답이에요!',
           _okText,
         ),
       AnswerResult(review: true) => (
           '',
-          '${_josa(name, '이', '가')} 버텼다.',
-          '아래 해설을 읽어 보자.',
+          '${_josa(name, '이', '가')} 버텼어요.',
+          '아래 해설을 읽어 보세요.',
           _ngText,
         ),
       AnswerResult(:final failed, :final damage) => (
           '',
           damage > 0 ? '의 공격! HP -$damage' : '의 반격!',
-          failed ? 'HP를 모두 잃었다…' : '아래 해설을 읽어 보자.',
+          failed ? 'HP를 모두 잃었어요.' : '아래 해설을 읽어 보세요.',
           _ngText,
         ),
     };
@@ -692,7 +692,7 @@ class _QuestionCard extends StatelessWidget {
                   review
                       ? '도감 복습'
                       : isBoss
-                          ? '보스전 · HP를 모두 깎자'
+                          ? '보스전 · HP를 모두 깎아요'
                           : '보스까지 $left마리',
                   style: TextStyle(
                       fontSize: 13,
@@ -791,9 +791,9 @@ class _QuestionCard extends StatelessWidget {
 
   static String _continueLabel(AnswerResult r, bool chained) {
     if (r.cleared) return r.review ? '복습 끝' : '깃발 꽂기';
-    if (r.failed) return '마을로';
+    if (r.failed) return '기지로 복귀';
     if (chained || !r.monsterDefeated) return '다음 문제';
-    return '계속 걷기';
+    return '수색 계속';
   }
 }
 
@@ -946,16 +946,16 @@ class _Feedback extends StatelessWidget {
   Widget build(BuildContext context) {
     final ok = result.correct;
     final head = !ok
-        ? '오답…'
+        ? '오답'
         : result.monsterDefeated
-            ? '정답! $monsterName 처치.'
+            ? '정답! $monsterName 소탕.'
             : '정답!';
     final damage = result.damage;
     final damageLine = damage <= 0
         ? null
         : ok
             ? (result.critical ? '치명타! $damage 데미지!' : '$damage 데미지!')
-            : '몬스터의 공격! $damage 피해';
+            : '버그의 반격! $damage 피해';
     final source = result.sourceRef;
     return Container(
       key: const ValueKey('battle_feedback'),

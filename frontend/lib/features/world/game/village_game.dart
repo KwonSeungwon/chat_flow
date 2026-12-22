@@ -62,14 +62,14 @@ class VillageGame extends FlameGame<TapWorld> with KeyboardEvents {
   static const fenceTiles = [(2, 8), (3, 8), (4, 8), (5, 8), (6, 8), (7, 8)];
 
   static const names = {
-    'k8s': '쿠버네티스 성',
-    'jvm': 'JVM 대장간',
-    'db': 'DB 도서관',
-    'net': '네트워크 요새',
-    'build': '빌드 공방',
+    'k8s': '쿠버네티스 지휘소',
+    'jvm': 'JVM 정비창',
+    'db': 'DB 보급고',
+    'net': '네트워크 통신소',
+    'build': '빌드 조립창',
     'ops': '운영 관제탑',
-    'ai': 'AI 연구소',
-    'shell': '셸 동굴',
+    'ai': 'AI 분석실',
+    'shell': '셸 지하벙커',
   };
 
   late final StudentAvatar avatar;
@@ -603,7 +603,7 @@ class _BuildingLabel extends PositionComponent
     _closed = (s != null && !s.open)
         ? (TextPainter(
             text: TextSpan(
-              text: '공사 중',
+              text: '준비 중',
               style: _style(11, const Color(0xFFFFFFFF)),
             ),
             textDirection: TextDirection.ltr,

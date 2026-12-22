@@ -122,7 +122,7 @@ void main() {
     await _continue(tester);
     expect(find.text('복습 완료!'), findsOneWidget);
     expect(find.textContaining('2/2 정답'), findsOneWidget);
-    expect(find.textContaining('몬스터를 다시 쓰러뜨렸다!'), findsOneWidget);
+    expect(find.textContaining('버그를 다시 소탕했어요.'), findsOneWidget);
 
     final before = api.collectionCalls;
     await tester.tap(find.text('도감으로'));
@@ -154,7 +154,7 @@ void main() {
     await _answer(tester, 1);
     await _continue(tester);
     expect(find.textContaining('0/1 정답'), findsOneWidget);
-    expect(find.textContaining('몬스터를 다시 쓰러뜨렸다!'), findsNothing);
+    expect(find.textContaining('버그를 다시 소탕했어요.'), findsNothing);
   });
 
   testWidgets('NOT_CAUGHT → message and back button', (tester) async {
@@ -162,7 +162,7 @@ void main() {
       ..reviewStartResult =
           GameApiException(GameApiException.notCaught, statusCode: 409);
     await _open(tester, api);
-    expect(find.textContaining('아직 잡지 못한 몬스터다'), findsOneWidget);
+    expect(find.textContaining('아직 소탕하지 못한 버그예요'), findsOneWidget);
     await tester.tap(find.text('도감으로'));
     await _settle(tester);
     expect(find.byType(CollectionPage), findsOneWidget);
@@ -172,7 +172,7 @@ void main() {
     final api = _api()
       ..nexts.add(GameApiException(GameApiException.runExpired));
     await _open(tester, api);
-    expect(find.textContaining('복습 판이 사라졌다'), findsOneWidget);
+    expect(find.textContaining('복습 판이 사라졌어요'), findsOneWidget);
     expect(find.text('도감으로'), findsOneWidget);
   });
 
@@ -193,7 +193,7 @@ void main() {
       ..nexts.add(
           GameApiException(GameApiException.dungeonClosed, statusCode: 409));
     await _open(tester, api);
-    expect(find.textContaining('복습할 문제가 없다'), findsOneWidget);
+    expect(find.textContaining('복습할 문제가 없어요'), findsOneWidget);
     expect(find.text('다시 시도'), findsNothing);
     expect(find.text('도감으로'), findsOneWidget);
   });

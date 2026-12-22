@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'battle/battle_overlay.dart';
+import 'game/village_game.dart';
 import 'state/game_models.dart';
 import 'state/run_notifier.dart';
 import 'state/world_provider.dart';
@@ -63,7 +64,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Text('복습 완료!'),
-        content: Text(defeated ? '$score\n몬스터를 다시 쓰러뜨렸다!' : score),
+        content: Text(defeated ? '$score\n버그를 다시 소탕했어요.' : score),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -102,18 +103,20 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
     final Widget body = switch (s.phase) {
       RunPhase.closed when s.runId != null =>
-        _Message(text: '복습할 문제가 없다. 이 몬스터의 문제가 모두 내려갔다.', onBack: _leave),
+        _Message(text: '복습할 문제가 없어요. 이 버그의 문제가 모두 내려갔어요.', onBack: _leave),
       RunPhase.error ||
       RunPhase.closed =>
-        _Message(text: s.notice ?? '복습을 시작하지 못했다.', onBack: _leave),
+        _Message(text: s.notice ?? '복습을 시작하지 못했어요.', onBack: _leave),
       RunPhase.expired ||
       RunPhase.ended =>
-        _Message(text: '복습 판이 사라졌다. 도감에서 다시 시작해 줘.', onBack: _leave),
+        _Message(text: '복습 판이 사라졌어요. 도감에서 다시 시작해 주세요.', onBack: _leave),
       RunPhase.exploring when enc == null => _Message(
-          text: '문제를 불러오지 못했다.', onBack: _leave, onRetry: _run.encounter),
+          text: '문제를 불러오지 못했어요.', onBack: _leave, onRetry: _run.encounter),
       _ when enc != null => BattleOverlay(
           dungeonId: entry?.dungeonId ?? '',
-          dungeonName: entry?.dungeonName ?? '도감 복습',
+          dungeonName: entry == null
+              ? '도감 복습'
+              : VillageGame.names[entry.dungeonId] ?? entry.dungeonName,
           encounter: enc,
           hp: s.hp,
           maxHp: s.maxHp,

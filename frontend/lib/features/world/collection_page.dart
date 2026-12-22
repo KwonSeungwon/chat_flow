@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import 'battle/battle_overlay.dart';
+import 'game/village_game.dart';
 import 'state/game_models.dart';
 import 'state/world_provider.dart';
 
@@ -11,7 +12,7 @@ const _ink = Color(0xFF24304D);
 const _muted = Color(0xFF6B7896);
 const _accent = Color(0xFF4F6EE6);
 
-const uncaughtNotice = '아직 잡지 못한 몬스터다. 던전에서 정답을 맞혀 잡아 봐.';
+const uncaughtNotice = '아직 소탕하지 못한 버그예요. 작전 구역에서 정답을 맞혀 잡아 보세요.';
 
 /// `/world/collection`. 던전별로 주제 몬스터를 보여 준다. 잡은 몬스터를 누르면
 /// 그 주제로 복습 배틀을 연다.
@@ -25,11 +26,11 @@ class CollectionPage extends ConsumerWidget {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          tooltip: '마을로',
+          tooltip: '기지로',
           onPressed: () =>
               context.canPop() ? context.pop() : context.go('/world'),
         ),
-        title: const Text('도감'),
+        title: const Text('버그 도감'),
       ),
       backgroundColor: const Color(0xFFF6F8FC),
       body: entries.when(
@@ -40,7 +41,7 @@ class CollectionPage extends ConsumerWidget {
             children: [
               const Icon(Icons.cloud_off_outlined, color: _muted, size: 40),
               const SizedBox(height: 12),
-              const Text('도감을 불러오지 못했다'),
+              const Text('도감을 불러오지 못했어요'),
               const SizedBox(height: 8),
               TextButton(
                 onPressed: () => ref.invalidate(collectionProvider),
@@ -53,7 +54,7 @@ class CollectionPage extends ConsumerWidget {
             ? const Center(
                 child: Padding(
                   padding: EdgeInsets.all(32),
-                  child: Text('아직 도감이 비어 있다. 던전에서 몬스터를 만나 보자.',
+                  child: Text('아직 도감이 비어 있어요. 작전 구역에서 버그를 만나 보세요.',
                       textAlign: TextAlign.center),
                 ),
               )
@@ -83,14 +84,16 @@ class _Sections extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(g.first.dungeonName,
+                  child: Text(
+                      VillageGame.names[g.first.dungeonId] ??
+                          g.first.dungeonName,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: _ink)),
                 ),
-                Text('잡은 몬스터 ${g.where((e) => e.caught).length}/${g.length}',
+                Text('소탕 ${g.where((e) => e.caught).length}/${g.length}',
                     style: const TextStyle(fontSize: 13, color: _muted)),
               ],
             ),

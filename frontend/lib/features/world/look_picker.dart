@@ -67,7 +67,7 @@ class _LookPickerState extends State<LookPicker> {
                       children: [
                         const Expanded(
                           child: Text(
-                            '어떤 학생으로 입학할래?',
+                            '어떤 요원으로 입소할까요?',
                             style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w700,
@@ -85,7 +85,7 @@ class _LookPickerState extends State<LookPicker> {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      '나중에 마을 메뉴에서 바꿀 수 있어요.',
+                      '나중에 기지 메뉴에서 바꿀 수 있어요.',
                       style: TextStyle(fontSize: 13, color: Color(0xFF7A7690)),
                     ),
                     const SizedBox(height: 18),
@@ -117,7 +117,7 @@ class _LookPickerState extends State<LookPicker> {
                         shadowColor: const Color(0x55FF8FA3),
                       ),
                       onPressed: widget.saving ? null : () => widget.onPick(_look),
-                      child: const Text('이 학생으로 입학!'),
+                      child: const Text('이 요원으로 입소'),
                     ),
                   ],
                 ),
@@ -141,8 +141,8 @@ class _LookCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, halo) = switch (look) {
-      StudentLook.boy => ('남학생', const Color(0xFFDDEEFF)),
-      StudentLook.girl => ('여학생', const Color(0xFFFFE3EA)),
+      StudentLook.boy => ('남자 요원', const Color(0xFFDDEEFF)),
+      StudentLook.girl => ('여자 요원', const Color(0xFFFFE3EA)),
     };
     return Semantics(
       button: true,

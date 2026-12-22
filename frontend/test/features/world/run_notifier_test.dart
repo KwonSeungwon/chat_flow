@@ -269,7 +269,7 @@ void main() {
           GameApiException(GameApiException.notCaught, statusCode: 409);
       await rv.start();
       expect(rv.state.phase, RunPhase.error);
-      expect(rv.state.notice, contains('잡지 못한'));
+      expect(rv.state.notice, contains('소탕하지 못한'));
     });
   });
 }

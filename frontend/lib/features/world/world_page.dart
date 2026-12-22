@@ -160,7 +160,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
     } on GameApiException {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('캐릭터를 저장하지 못했다. 이번 접속에서만 이 학생으로 다닌다.')));
+          const SnackBar(content: Text('캐릭터를 저장하지 못했어요. 이번 접속에서만 이 요원으로 다녀요.')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -203,7 +203,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
             ),
           if (village != null)
             PopupMenuButton<void>(
-              tooltip: '마을 메뉴',
+              tooltip: '기지 메뉴',
               itemBuilder: (_) => [
                 PopupMenuItem<void>(
                   onTap: _openPicker,
@@ -246,7 +246,7 @@ class _WorldPageState extends ConsumerState<WorldPage> {
                 borderRadius: BorderRadius.circular(12),
                 child: ListTile(
                   leading: const Icon(Icons.cloud_off_outlined),
-                  title: const Text('던전 정보를 불러오지 못했다'),
+                  title: const Text('작전 정보를 불러오지 못했어요'),
                   trailing: TextButton(
                     onPressed: () => ref.invalidate(worldProvider),
                     child: const Text('다시 시도'),
@@ -286,7 +286,7 @@ class LeaderboardSheet extends ConsumerWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('광장 랭킹',
+              child: Text('연병장 랭킹',
                   style: Theme.of(context).textTheme.titleMedium),
             ),
             Flexible(
@@ -297,12 +297,12 @@ class LeaderboardSheet extends ConsumerWidget {
                 ),
                 error: (_, __) => const Padding(
                   padding: EdgeInsets.all(32),
-                  child: Center(child: Text('랭킹을 불러오지 못했다')),
+                  child: Center(child: Text('랭킹을 불러오지 못했어요')),
                 ),
                 data: (rows) => rows.isEmpty
                     ? const Padding(
                         padding: EdgeInsets.all(32),
-                        child: Center(child: Text('아직 기록이 없다')),
+                        child: Center(child: Text('아직 기록이 없어요')),
                       )
                     : ListView.builder(
                         shrinkWrap: true,
@@ -313,7 +313,7 @@ class LeaderboardSheet extends ConsumerWidget {
                             leading: CircleAvatar(child: Text('${i + 1}')),
                             title: Text(r.username),
                             subtitle: Text('정답 ${r.correctCount}개'),
-                            trailing: Text('던전 ${r.clearedCount}곳'),
+                            trailing: Text('구역 ${r.clearedCount}곳'),
                           );
                         },
                       ),
