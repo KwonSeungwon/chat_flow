@@ -19,6 +19,7 @@ import 'widgets/chat_room_sidebar.dart';
 import 'widgets/connection_dot.dart';
 import 'widgets/lobby_placeholder.dart';
 import 'widgets/participant_badge.dart';
+import '../../shared/playground/plays.dart';
 import '../../shared/widgets/user_avatar.dart';
 import 'admin/widgets/room_members_sheet.dart';
 import 'admin/widgets/moderator_queue_sheet.dart';
@@ -147,16 +148,13 @@ class ChatPage extends ConsumerWidget {
           }),
           // Wide (>=768): show all action buttons individually
           if (isWide) ...[
-            IconButton(
-              icon: const Icon(Icons.public, size: 20),
-              tooltip: '월드',
-              onPressed: () => context.push('/world'),
-            ),
-            IconButton(
-              icon: const Icon(Icons.account_balance_wallet_outlined, size: 20),
-              tooltip: '공동 장부',
-              onPressed: () => context.push('/ledger'),
-            ),
+            // 놀거리 진입점: 로비 카드와 같은 이름·아이콘·순서
+            for (final play in Play.routed)
+              IconButton(
+                icon: Icon(play.icon, size: 20),
+                tooltip: play.title,
+                onPressed: () => context.push(play.route!),
+              ),
             if (effectiveRoomId != null && roomData != null)
               IconButton(
                 icon: const Icon(Icons.settings_outlined, size: 20),
@@ -183,10 +181,8 @@ class ChatPage extends ConsumerWidget {
                     showRoomSettingsDialog(context, ref, effectiveRoomId, roomData);
                   } else if (value == 'participants') {
                     showRoomMembersSheet(context, effectiveRoomId);
-                  } else if (value == 'world') {
-                    context.push('/world');
-                  } else if (value == 'ledger') {
-                    context.push('/ledger');
+                  } else if (value.startsWith('/')) {
+                    context.push(value);
                   }
                 },
                 itemBuilder: (context) => [
@@ -222,26 +218,18 @@ class ChatPage extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  const PopupMenuItem(
-                    value: 'world',
-                    child: Row(
-                      children: [
-                        Icon(Icons.public, size: 20),
-                        SizedBox(width: 8),
-                        Text('월드'),
-                      ],
+                  const PopupMenuDivider(),
+                  for (final play in Play.routed)
+                    PopupMenuItem(
+                      value: play.route,
+                      child: Row(
+                        children: [
+                          Icon(play.icon, size: 20),
+                          const SizedBox(width: 8),
+                          Text(play.title),
+                        ],
+                      ),
                     ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'ledger',
-                    child: Row(
-                      children: [
-                        Icon(Icons.account_balance_wallet_outlined, size: 20),
-                        SizedBox(width: 8),
-                        Text('공동 장부'),
-                      ],
-                    ),
-                  ),
                 ],
               ),
           ],
