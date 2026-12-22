@@ -83,9 +83,10 @@
 - APK 73.6MB → 101.7MB(ML Kit 번들 모델 3개 ABI, +28MB). 줄이려면 Play 서비스 비번들 모델(`play-services-mlkit-face-detection`)로 바꾸는 방법이 있다(미적용).
 - Chrome(가짜 웹캠 + 실제 인물 사진)에서 MediaPipe 인식·CSS 필터·스티커 자동 배치·저장 PNG까지 확인. 실기기 확인 필요: iPad/iPhone Safari에서 video에 건 SVG 필터가 보이는지와 MediaPipe wasm 속도, 갤럭시탭 가로(자연 방향 가로)에서 미리보기·저장 구도, Android ML Kit 인식 좌표(EXIF 회전).
 - 다음: push·develop 머지·배포는 이번 범위 밖(사용자 지시: push하지 않음).
-- v3(2026-12-22, `feature/photobooth-frame-after`): 흐름 2289928, 배경지 4종 1653fc9, 스티커 2cdb15f, 폰 타이머·썸네일 크기 000aaef. 전체 flutter test 870개 통과, web release·apk(arm64, 57.7MB) 빌드 성공. 캡처는 Chrome 가짜 웹캠으로 폰(390x844·390x664)·iPad 세로/가로에서 촬영·결과 화면과 배경지 7종 저장 PNG.
+- v3(2026-12-22, `feature/photobooth-frame-after`): 흐름 2289928, 배경지 4종 1653fc9, 스티커 2cdb15f, 폰 타이머·썸네일 크기 000aaef, 문서 de47d63, 리뷰 반영 0e9fefc·12918e0(썸네일 Picture 캐시와 정리, 타이머 터치 44, 테스트 보강). 전체 flutter test 871개 통과, web release·apk(arm64, 57.7MB) 빌드 성공. 캡처는 Chrome 가짜 웹캠으로 폰(390x844·390x664)·iPad 세로/가로에서 촬영·결과 화면과 배경지 7종 저장 PNG.
 - 헤드리스 Chrome은 `navigator.canShare`가 참이라 저장이 공유 시트로 가서 캡처 스크립트에서는 꺼야 내려받기가 된다. 미리보기 빌드 시작 시 콘솔 `Error` 3건은 google_fonts 쪽으로 보이며 이번 변경과 무관(촬영 화면 전에 난다).
-- 실기기 확인 필요: 폰 결과 화면에서 배경지 썸네일 가로 넘기기(스트립 옆 좁은 칸), 썸네일 7장 동시 그리기 성능(저사양 Android).
+- 실기기 확인 필요: 폰 결과 화면에서 배경지 썸네일 가로 넘기기(스트립 옆 좁은 칸), 썸네일 7장 래스터 비용(Impeller·CanvasKit은 Picture를 매 합성마다 재생한다. 느리면 썸네일 크기 `ui.Image`로 캐시).
+- 썸네일 글꼴은 테마 `titleLarge.fontFamily`(이전 프레임 고르기와 같음)이고 저장본은 `GoogleFonts.notoSansKr(w700)`라 패밀리 이름이 다를 수 있다. 44px 썸네일이라 눈에 띄지 않아 두었다.
 
 ## v3 (2026-12-22 추가 요청): 찍은 뒤 배경지 고르기 · 배경지 7종
 
@@ -107,4 +108,4 @@
 - → 확인: 라벨 테스트, 합성 픽셀 테스트, 팔레트 넘침 없음.
 
 ### Task 13: 마무리
-- [ ] 설계 문서·진행 메모, 전체 테스트·analyze·web/apk 빌드, 캡처(`scratchpad/v3/`), reviewer 검토 반영.
+- [x] 설계 문서·진행 메모, 전체 테스트·analyze·web/apk 빌드, 캡처(`scratchpad/v3/`), reviewer 검토 반영.
