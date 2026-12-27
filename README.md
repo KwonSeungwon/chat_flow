@@ -23,7 +23,7 @@
 | 채팅 | `/chat`, `/chat/:roomId` | WebSocket(STOMP) 실시간 채팅. 공개·비밀방, DM, 답글, 반응, 수정 이력, 고정, 멘션(`/mentions`), 예약 메시지(`/scheduled`), 파일, 읽음 상태, 초대 링크(`/invite/:token`), 방 역할·밴·신고, FCM 푸시 |
 | 개발 위키던전 | `/world` | 개발 지식 4지선다 퀴즈 게임. 밀리터리 테마. 던전 전투, 도감(`/world/collection`), 복습(`/world/review/:topicId`), 문제 검수(`/world/admin`) |
 | 공동 장부 | `/ledger` | 통장을 합치지 않은 부부·커플이 항목마다 담당자를 정하고 누가 무엇을 냈는지 같이 보는 장부. 정산 계산은 하지 않는다 |
-| 크리스마스 네컷 | `/photobooth` | 카메라로 여덟 장을 찍어 네 장을 고르고 배경지·스티커를 얹어 세로 스트립으로 저장한다. 합성은 기기 안에서만 하고 사진을 서버에 올리지 않는다 |
+| 새해 네컷 | `/photobooth` | 카메라로 여덟 장을 찍어 네 장을 고르고 배경지·스티커를 얹어 세로 스트립으로 저장한다. 2027 새해 테마가 기본이고 크리스마스 테마는 "지난 시즌" 묶음에 남아 있다. 합성은 기기 안에서만 하고 사진을 서버에 올리지 않는다 |
 
 가입은 아이디·비밀번호 또는 카카오·네이버·구글 로그인으로 한다. 카카오톡·인스타그램 같은 인앱 브라우저로 들어오면 외부 브라우저로 열도록 안내한다(구글 OAuth가 인앱 브라우저를 막기 때문).
 
@@ -159,7 +159,7 @@ flutter test
 
 ## 문서
 
-- 설계: [`docs/superpowers/specs/`](docs/superpowers/specs/) — 예: [공동 장부](docs/superpowers/specs/2026-12-09-couple-ledger-design.md), [크리스마스 네컷](docs/superpowers/specs/2026-12-21-xmas-photobooth-design.md), [위키 던전](docs/superpowers/specs/2026-10-16-wiki-dungeon-design.md)
+- 설계: [`docs/superpowers/specs/`](docs/superpowers/specs/) — 예: [공동 장부](docs/superpowers/specs/2026-12-09-couple-ledger-design.md), [네컷 포토부스](docs/superpowers/specs/2026-12-21-xmas-photobooth-design.md), [위키 던전](docs/superpowers/specs/2026-10-16-wiki-dungeon-design.md)
 - 계획·진행 메모: [`docs/superpowers/plans/`](docs/superpowers/plans/)
 - 기여 규칙: [`CONTRIBUTING.md`](CONTRIBUTING.md), 에이전트용 가이드: [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md)
 
