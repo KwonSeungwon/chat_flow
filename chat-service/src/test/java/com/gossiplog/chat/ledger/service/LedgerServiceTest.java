@@ -209,6 +209,42 @@ class LedgerServiceTest {
     }
 
     @Test
+    void prevMonthTotalsForComparison() {
+        MonthView view = createDefault();
+        long rent = item(view, "월세").id();
+        long groceries = item(view, "장보기").id();
+        long other = item(view, "기타").id();
+        service.addEntry(A, new EntryInput(rent, 850_000L, LocalDate.of(2026, 11, 25), null, null));
+        service.addEntry(A, new EntryInput(groceries, 30_000L, LocalDate.of(2026, 11, 2), null, null));
+        service.addEntry(A, new EntryInput(groceries, 20_000L, LocalDate.of(2026, 11, 30), null, null));
+        service.addEntry(A, new EntryInput(other, 5_000L, LocalDate.of(2026, 10, 31), null, null));
+        service.addEntry(A, new EntryInput(groceries, 70_000L, TODAY, null, null));
+
+        MonthView dec = service.month(A, null);
+        assertThat(dec.prevTotal()).isEqualTo(900_000L);
+        assertThat(item(dec, "장보기").prevMonthTotal()).isEqualTo(50_000L);
+        assertThat(item(dec, "월세").prevMonthTotal()).isEqualTo(850_000L);
+        assertThat(item(dec, "공과금").prevMonthTotal()).isZero();
+        assertThat(item(dec, "기타").prevMonthTotal()).isZero();
+
+        MonthView nov = service.month(A, "2026-11");
+        assertThat(nov.prevTotal()).isEqualTo(5_000L);
+        assertThat(item(nov, "기타").prevMonthTotal()).isEqualTo(5_000L);
+    }
+
+    @Test
+    void prevTotalIncludesArchivedItemsWithoutRows() {
+        MonthView view = createDefault();
+        long groceries = item(view, "장보기").id();
+        service.addEntry(A, new EntryInput(groceries, 40_000L, LocalDate.of(2026, 11, 3), null, null));
+        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true));
+
+        MonthView dec = service.month(A, null);
+        assertThat(dec.items()).extracting(ItemView::name).doesNotContain("장보기");
+        assertThat(dec.prevTotal()).isEqualTo(40_000L);
+    }
+
+    @Test
     void totalsAndCoversByPayer() {
         MonthView view = createDefault();
         service.join(B, "민호", new JoinRequest(view.inviteCode()));
