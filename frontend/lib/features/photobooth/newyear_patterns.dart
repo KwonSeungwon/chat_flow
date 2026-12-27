@@ -43,7 +43,7 @@ void paintNewYearPattern(Canvas canvas, Rect area, BoothPattern pattern,
           canvas, area, const Size(200, 200), unit, (c) => _confettiTile(c, p));
     case BoothPattern.year:
       paintTiled(
-          canvas, area, const Size(420, 200), unit, (c) => _yearTile(c, p));
+          canvas, area, const Size(260, 170), unit, (c) => _yearTile(c, p));
     default:
       throw ArgumentError.value(pattern, 'pattern', '새해 패턴이 아니에요');
   }
@@ -176,14 +176,15 @@ void _confettiTile(Canvas canvas, BoothPalette p) {
 }
 
 void _yearTile(Canvas canvas, BoothPalette p) {
-  const h = 70.0;
+  // 작은 견본 타일에서도 네 자리가 다 보이게 타일을 좁게 잡는다.
+  const h = 56.0;
   final w = digitsWidth('2027', h);
-  paintDigits(canvas, '2027', Offset((420 - w) / 2, 52), h, p.motif);
+  paintDigits(canvas, '2027', Offset((260 - w) / 2, 46), h, p.motif);
   final accent = Paint()..color = _visible(p.accent, p);
-  canvas.drawPath(sparklePath(const Offset(52, 70), 13), accent);
-  canvas.drawPath(sparklePath(const Offset(368, 150), 11), accent);
+  canvas.drawPath(sparklePath(const Offset(22, 40), 10), accent);
+  canvas.drawPath(sparklePath(const Offset(238, 132), 9), accent);
   final dot = Paint()..color = p.motif;
-  canvas.drawCircle(const Offset(66, 160), 3.4, dot);
-  canvas.drawCircle(const Offset(356, 40), 3, dot);
-  canvas.drawCircle(const Offset(210, 172), 2.6, dot);
+  canvas.drawCircle(const Offset(30, 142), 3.2, dot);
+  canvas.drawCircle(const Offset(236, 28), 2.8, dot);
+  canvas.drawCircle(const Offset(130, 152), 2.4, dot);
 }
