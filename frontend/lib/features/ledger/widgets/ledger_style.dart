@@ -133,6 +133,19 @@ class LedgerTheme extends StatelessWidget {
               fontSize: 14,
               fontWeight: FontWeight.w600),
         ),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: ButtonStyle(
+            backgroundColor: WidgetStateProperty.resolveWith((s) =>
+                s.contains(WidgetState.selected)
+                    ? accent.withAlpha(36)
+                    : Colors.transparent),
+            foregroundColor: WidgetStateProperty.resolveWith((s) =>
+                s.contains(WidgetState.selected)
+                    ? ink
+                    : LedgerColors.muted(context)),
+            side: WidgetStatePropertyAll(BorderSide(color: rule, width: 1.4)),
+          ),
+        ),
         snackBarTheme: base.snackBarTheme.copyWith(
           behavior: SnackBarBehavior.floating,
           shape:

@@ -311,6 +311,15 @@ void main() {
     });
   });
 
+  testWidgets('entry save buttons are on screen on a short phone',
+      (tester) async {
+    await _pump(tester, _api(), size: const Size(390, 664));
+    await tester.tap(find.text('+ 기록'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('저장하고 하나 더')).dy,
+        lessThanOrEqualTo(664));
+  });
+
   group('layout', () {
     const sizes = [Size(390, 844), Size(390, 664), Size(1180, 820)];
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
