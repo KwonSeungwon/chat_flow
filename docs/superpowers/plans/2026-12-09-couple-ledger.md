@@ -190,3 +190,6 @@
 - 2026-12-09 배포: develop 94abf8f → helm 태그 고정(a692b55) → helm rev 14, Flyway V23 적용. 백업 `~/backups/chatflow-20261209-215122-before-ledger.dump`, `~/backups/values-k3s.yaml.before-ledger`. APK 3.0.9+11.
 - prod QA: REST 2인 흐름(생성·합류·고정비 담당자 명의·대신 냄·합계·0원 거부)과 iPhone 뷰포트(Chromium) 로비 버튼·첫 화면·입력 시트·저장하고 하나 더 확인. QA 계정 둘 다 장부를 나가 정리함. 실제 iOS Safari(WebKit) 확인은 못 함.
 - 남은 일: 실제 iPhone Safari에서 메모 입력 시 확대·키보드 가림 확인. 입력 시트의 선택된 항목 칩 아이콘이 겹쳐 보이는 시각 결함.
+- 2026-12-27 고도화(`feature/ledger-upgrade`): 고정비 납부일 정렬·지남/곧 배지, 지난달 대비 증감(`prevTotal`·`prevMonthTotal`, 사람별 없음), 달력 보기와 날짜 시트, 설정 납부일 입력(`clearDueDay`), 카드형 핀테크 스타일(장부 전용 `LedgerTheme`, 포인트 색은 앱 잉크 남색). 비목표 유지: 예산·또래 비교·정산·자동 연동 없음.
+- 고친 결함: 비율 막대가 높이 0이라 안 보이던 문제, 입력 시트 선택 칩의 체크 아이콘 겹침, 키 작은 폰에서 저장 버튼이 밀려 안 보이던 문제(버튼을 스크롤 밖 아래에 고정).
+- 남은 일: 실제 iPhone Safari에서 메모 입력 확대·키보드 가림 확인(이번에도 Chromium 캡처만 함). 배포는 하지 않았다.
