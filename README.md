@@ -92,28 +92,29 @@ chat_flow/
    ```bash
    docker compose -f docker-compose.local.yml up -d
    ```
-2. 로컬 설정 파일을 만든다. `application-local.yml`은 gitignored라 템플릿을 복사한다. chat-service 쪽 `firebase.service-account-path`는 자기 경로로 바꾼다(FCM을 안 쓰면 그대로 둬도 된다).
+2. 로컬 설정 파일을 만든다. `application-local.yml`은 gitignored라 템플릿에서 만든다. 템플릿에 든 `spring.profiles.active: local`은 Spring Boot 3가 프로필 전용 파일 안에서 거부하므로(`InvalidConfigDataPropertyException`) 복사하면서 그 두 줄을 뺀다.
    ```bash
-   cp gateway-service/src/main/resources/application-local.yml.example \
-      gateway-service/src/main/resources/application-local.yml
-   cp chat-service/src/main/resources/application-local.yml.example \
-      chat-service/src/main/resources/application-local.yml
+   for svc in gateway-service chat-service; do
+     sed '/^  profiles:$/{N;/\n    active: local/d;}' \
+       "$svc/src/main/resources/application-local.yml.example" \
+       > "$svc/src/main/resources/application-local.yml"
+   done
    ```
-   gateway는 로컬 PostgreSQL(`gossiplog_local`)을, chat-service는 H2 메모리 DB를 쓴다.
+   gateway는 로컬 PostgreSQL(`gossiplog_local`)을, chat-service는 H2 메모리 DB를 쓴다. chat-service의 `firebase.service-account-path`는 FCM을 쓸 때만 자기 경로로 바꾼다.
 3. 백엔드를 실행한다.
    ```bash
    SPRING_PROFILES_ACTIVE=local ./gradlew bootRun --parallel
-   # 개별 실행: ./gradlew :gateway-service:bootRun / ./gradlew :chat-service:bootRun
+   # 개별 실행: SPRING_PROFILES_ACTIVE=local ./gradlew :chat-service:bootRun
    ```
-   `scripts/start-local.sh`가 1~3단계를 한 번에 한다(`scripts/stop-local.sh`로 중지).
-4. 프론트엔드를 실행한다. `frontend/.env`는 pubspec asset이라 파일이 있어야 빌드된다.
+   `scripts/start-local.sh`는 1단계와 3단계(빌드 후 두 서비스 백그라운드 실행)를 한 번에 한다. 2단계와 `mkdir -p logs`는 먼저 해 둔다. 중지는 `scripts/stop-local.sh`.
+4. 프론트엔드를 준비한다. `frontend/.env`는 pubspec asset이라 파일이 있어야 빌드된다. 아래 명령은 기존 `.env`를 덮어쓴다.
    ```bash
    cd frontend
-   printf 'API_BASE_URL=http://localhost:8000\nWS_URL=ws://localhost:8000/ws-native\n' > .env
+   printf 'API_BASE_URL=http://10.0.2.2:8000\nWS_URL=ws://10.0.2.2:8000/ws-native\n' > .env
    flutter pub get
-   flutter run -d chrome
+   flutter run          # Android 에뮬레이터 (10.0.2.2 = 호스트의 localhost)
    ```
-   `.env`의 주소는 Android 같은 네이티브 빌드만 읽는다. 웹은 API·WebSocket 주소를 현재 origin에서 만들기 때문에, 웹에서 로컬 백엔드에 붙으려면 같은 origin에서 `/api`·`/ws-native`를 gateway(8000)로 넘겨야 한다.
+   `.env`의 주소는 Android 같은 네이티브 빌드만 읽는다. 웹은 API·WebSocket 주소를 현재 origin에서 만든다. 그래서 `flutter run -d chrome`만으로는 요청이 Flutter 개발 서버로 가서 로그인·채팅이 되지 않는다. 웹으로 로컬 백엔드를 쓰려면 같은 origin에서 `/api`·`/ws-native`를 gateway(8000)로 넘기는 리버스 프록시를 앞에 둔다.
 
 Android APK는 `flutter build apk --release`로 만든다. 배포본은 `frontend/web/gossiplog-app.apk`에 두고 웹의 `/gossiplog-app.apk`로 내려받는다. 현재 버전은 `frontend/pubspec.yaml`의 `version`(3.0.13)이다.
 
@@ -146,16 +147,15 @@ flutter test
 | 워크플로 | 트리거 | 내용 |
 | --- | --- | --- |
 | `ci.yml` | main·develop·release·hotfix push, main·develop PR | `./gradlew build`(테스트·Checkstyle), `flutter analyze`(실패해도 통과)·`flutter test`, Trivy 스캔 |
-| `develop-build.yml` | develop push | 이미지 빌드 후 GHCR push |
+| `develop-build.yml` | develop push, 수동 | 이미지 빌드 후 GHCR push |
 | `deploy-k3s.yml` | 수동 | 서비스·태그를 골라 K3s에 롤아웃 |
 | `uptime-check.yml` | 10분마다 | app.gossiplog.com이 응답하지 않으면 실패해 알림 메일을 보낸다 |
 
 운영 보안 설정은 다음과 같다.
 
-- nginx(프론트엔드 차트의 ConfigMap): 보안 헤더(CSP `frame-ancestors`, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy), `CF-Connecting-IP` 기준 IP당 rate limit(API·인증·업로드), 클라이언트가 보낸 IP 헤더 덮어쓰기
+- nginx(프론트엔드 차트의 ConfigMap): 문서(index.html) 응답에 보안 헤더(CSP `frame-ancestors`, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy), `CF-Connecting-IP` 기준 IP당 rate limit(API·인증·업로드), 클라이언트가 보낸 IP 헤더 덮어쓰기
 - gateway: 로그인 rate limit, JWT + Valkey 토큰 블랙리스트
 - chat-service: STOMP SEND 세션당 제한
-- 운영 DB는 서버에서 매일 자동 백업한다(스크립트는 이 리포에 없다).
 
 ## 문서
 
