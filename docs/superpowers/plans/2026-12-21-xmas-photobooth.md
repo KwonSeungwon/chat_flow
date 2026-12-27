@@ -204,6 +204,7 @@
 
 ### v6 진행 메모
 
-- 커밋: 이름 2ac354b, 배경지·색 7aa7933, 스티커 ca60da6, 반짝이 db8a3b3, 한지 화면 b0779f6, 2027 타일 f3aa783.
+- 커밋: 이름 2ac354b, 배경지·색 7aa7933, 스티커 ca60da6, 반짝이 db8a3b3, 한지 화면 b0779f6, 2027 타일 f3aa783, 리뷰 반영 3e9cbb6(로비 카드 그림 눈 점 → 금빛 별, Android 주석, BoothPalette.season 필수, 효과 끄기 실패 복원·내 이미지 되돌림 시 묶음 재펼침 테스트). reviewer 재검토 "머지 가능". 전체 flutter test 1314개 통과, web release 빌드 성공.
+- 다음: push·develop 머지·배포는 이번 범위 밖(지시: push하지 않음).
 - 캡처는 Chrome 합성 가짜 웹캠(`--use-fake-device-for-media-stream`의 초록 테스트 패턴, 실존 인물 없음)과 임시 진입점 `lib/zz_booth_preview_main.dart`(커밋하지 않음)로 찍었다. Flutter 웹 시맨틱스는 `aria-label`이 아니라 글자 내용으로 이름을 노출해서 Playwright는 `getByRole('button', { name })`로 누른다.
 - 실기기 확인 필요: 반짝이 미리보기(입자 64개 + 별 빛 번짐 blur)가 저사양 Android에서 60fps를 지키는지. 느리면 별의 blur 빛을 뺀다.
