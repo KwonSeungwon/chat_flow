@@ -86,7 +86,7 @@ void paintBurst(Canvas canvas, Offset c, double r, Color color,
     {int rays = 14, double turn = 0, double width = 0.045}) {
   final line = Paint()
     ..style = PaintingStyle.stroke
-    ..strokeWidth = math.max(1, r * width)
+    ..strokeWidth = r * width
     ..strokeCap = StrokeCap.round
     ..color = color;
   final dot = Paint()..color = color;

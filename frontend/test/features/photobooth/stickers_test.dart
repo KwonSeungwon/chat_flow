@@ -48,11 +48,64 @@ void main() {
   final date = DateTime(2026, 12, 25);
   const gray = Color(0xFF8A9099);
 
-  test('크리스마스 스티커 여덟 가지(배경지 테마에 맞춘 눈사람·하트·선물상자 포함) + 내 이미지', () {
-    expect(StickerKind.values.map((k) => k.label),
-        ['루돌프 코', '산타 모자', '사슴뿔', '리본', '별', '눈사람', '하트', '선물상자', '내 이미지']);
-    expect(StickerKind.presets, hasLength(8));
+  test('새해 스티커 여섯 가지가 앞, 별·하트는 늘 보이고, 크리스마스 여섯 가지는 지난 시즌 + 내 이미지', () {
+    expect(StickerKind.values.map((k) => k.label), [
+      '복주머니',
+      '2027',
+      '불꽃',
+      '파티 모자',
+      '크래커',
+      '해',
+      '별',
+      '하트',
+      '루돌프 코',
+      '산타 모자',
+      '사슴뿔',
+      '리본',
+      '눈사람',
+      '선물상자',
+      '내 이미지',
+    ]);
+    expect(StickerKind.presets, hasLength(14));
     expect(StickerKind.presets, isNot(contains(StickerKind.myImage)));
+    expect(StickerKind.current, StickerKind.values.take(8));
+    expect(StickerKind.past, [
+      StickerKind.rudolphNose,
+      StickerKind.santaHat,
+      StickerKind.antlers,
+      StickerKind.ribbon,
+      StickerKind.snowman,
+      StickerKind.gift,
+    ]);
+  });
+
+  test('새해 스티커는 그린 자리에 색이 들어가고 상자 밖으로 넘치지 않는다', () async {
+    const box = Rect.fromLTWH(20, 20, 200, 200);
+    for (final k in StickerKind.current) {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final h = box.width * k.aspect;
+      paintSticker(canvas, k, Rect.fromLTWH(box.left, box.top, box.width, h));
+      final pic = recorder.endRecording();
+      final img = await pic.toImage(240, 20 + h.ceil() + 20);
+      final d = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      var inside = 0, outside = 0;
+      for (var y = 0; y < img.height; y++) {
+        for (var x = 0; x < img.width; x++) {
+          final a = d.getUint8((y * img.width + x) * 4 + 3);
+          if (a < 40) continue;
+          final inBox = x >= box.left - 4 &&
+              x <= box.right + 4 &&
+              y >= box.top - 4 &&
+              y <= box.top + h + 4;
+          inBox ? inside++ : outside++;
+        }
+      }
+      img.dispose();
+      expect(inside / (box.width * h), greaterThan(0.15),
+          reason: '${k.label}: 비어 있지 않다');
+      expect(outside, lessThan(40), reason: '${k.label}: 상자 밖으로 넘치지 않는다');
+    }
   });
 
   test('새 스티커도 그린 자리에 색이 들어간다', () async {
@@ -311,6 +364,28 @@ void main() {
             isNot(inInclusiveRange(face.left + 0.02, face.right - 0.02)),
             reason: '${k.name}: 얼굴을 가리지 않게 옆에');
         expect(s.width, lessThan(face.width * 1.2), reason: k.name);
+      }
+    });
+
+    test('새해 스티커: 2027·파티 모자는 머리 위, 복주머니·크래커는 얼굴 옆 아래, 불꽃·해는 머리 옆 위', () {
+      for (final k in [StickerKind.badge2027, StickerKind.partyHat]) {
+        final s = placeOnFace(k, 0, face, id: 1);
+        expect(s.center.dy, lessThan(face.top), reason: k.name);
+      }
+      for (final k in [StickerKind.luckyPouch, StickerKind.cracker]) {
+        final s = placeOnFace(k, 0, face, id: 1);
+        expect(s.center.dx,
+            isNot(inInclusiveRange(face.left + 0.02, face.right - 0.02)),
+            reason: '${k.name}: 얼굴을 가리지 않게 옆에');
+        expect(s.center.dy, greaterThan(face.center.dy), reason: k.name);
+        expect(s.width, lessThan(face.width * 1.2), reason: k.name);
+      }
+      for (final k in [StickerKind.firework, StickerKind.sun]) {
+        final s = placeOnFace(k, 0, face, id: 1);
+        expect(s.center.dx,
+            isNot(inInclusiveRange(face.left + 0.02, face.right - 0.02)),
+            reason: '${k.name}: 얼굴 옆');
+        expect(s.center.dy, lessThan(face.center.dy), reason: k.name);
       }
     });
 

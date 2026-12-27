@@ -69,6 +69,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   BoothPalette _palette = BoothPalette.values.first;
   // 지난 시즌(크리스마스) 배경지·색 묶음을 폈는지. 크리스마스 것을 고른 동안은 접지 않는다.
   bool _pastSeason = false;
+  // 지난 시즌(크리스마스) 스티커 묶음을 폈는지.
+  bool _pastStickers = false;
   bool get _showPastSeason =>
       _pastSeason ||
       (!_useBackdrop && _pattern.season == BoothSeason.christmas) ||
@@ -607,6 +609,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   // ── 스티커
 
   static const _stickerStartWidth = {
+    StickerKind.luckyPouch: 0.2,
+    StickerKind.badge2027: 0.32,
+    StickerKind.firework: 0.24,
+    StickerKind.partyHat: 0.2,
+    StickerKind.cracker: 0.22,
+    StickerKind.sun: 0.2,
     StickerKind.rudolphNose: 0.14,
     StickerKind.santaHat: 0.42,
     StickerKind.antlers: 0.5,
@@ -2175,6 +2183,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
           onAddUserImage: _addUserImageSticker,
           onPickUserImage: (img) =>
               _addSticker(StickerKind.myImage, image: img),
+          pastExpanded: _pastStickers,
+          onTogglePast: () => setState(() => _pastStickers = !_pastStickers),
         ),
         if (canAuto)
           Padding(

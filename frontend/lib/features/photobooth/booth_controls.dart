@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'booth_theme.dart';
 import 'photo_filter.dart';
 import 'stickers.dart';
 
@@ -278,6 +279,8 @@ class StickerPalette extends StatelessWidget {
     this.userImages = const [],
     this.onAddUserImage,
     this.onPickUserImage,
+    this.pastExpanded = false,
+    this.onTogglePast,
   });
 
   final bool enabled;
@@ -291,6 +294,10 @@ class StickerPalette extends StatelessWidget {
   /// 기기에서 이미지를 새로 고른다. null이면 내 이미지 버튼을 숨긴다.
   final VoidCallback? onAddUserImage;
   final ValueChanged<ui.Image>? onPickUserImage;
+
+  /// 지난 시즌(크리스마스) 스티커 묶음을 폈는지와 펴기/접기.
+  final bool pastExpanded;
+  final VoidCallback? onTogglePast;
 
   Widget _tile({
     required Key key,
@@ -329,22 +336,49 @@ class StickerPalette extends StatelessWidget {
     );
   }
 
+  Widget _preset(StickerKind k) => _tile(
+        key: Key('photobooth-sticker-${k.name}'),
+        label: '${k.label} 스티커 붙이기',
+        tooltip: k.label,
+        onTap: () => onPick(k),
+        child: CustomPaint(painter: _StickerIconPainter(k)),
+      );
+
   @override
   Widget build(BuildContext context) {
     final add = onAddUserImage;
     final pickImage = onPickUserImage;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _currentTiles(add, pickImage),
+        const SizedBox(height: 10),
+        PastSeasonToggle(
+          key: const Key('photobooth-past-stickers'),
+          label: '지난 시즌 크리스마스',
+          detail: '스티커 ${StickerKind.past.length}개',
+          expanded: pastExpanded,
+          onTap: onTogglePast,
+        ),
+        if (pastExpanded) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [for (final k in StickerKind.past) _preset(k)],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _currentTiles(
+      VoidCallback? add, ValueChanged<ui.Image>? pickImage) {
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final k in StickerKind.presets)
-          _tile(
-            key: Key('photobooth-sticker-${k.name}'),
-            label: '${k.label} 스티커 붙이기',
-            tooltip: k.label,
-            onTap: () => onPick(k),
-            child: CustomPaint(painter: _StickerIconPainter(k)),
-          ),
+        for (final k in StickerKind.current) _preset(k),
         if (add != null)
           _tile(
             key: const Key('photobooth-sticker-my-image'),

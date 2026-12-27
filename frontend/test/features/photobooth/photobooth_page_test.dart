@@ -1160,7 +1160,7 @@ void main() {
     }
     expect(palette, findsNothing, reason: '크리스마스 색은 접혀 있다');
     expect(mine, findsOneWidget);
-    expect(find.textContaining('지난 시즌 크리스마스'), findsOneWidget);
+    expect(find.textContaining('지난 시즌 크리스마스'), findsWidgets);
     expect(tester.widget<PastSeasonToggle>(pastSeason).expanded, isFalse);
 
     await showPast(tester, pastSeason);
@@ -1782,6 +1782,39 @@ void main() {
     Offset stickerCenter(WidgetTester tester, PlacedSticker s,
             {Rect? region}) =>
         onScreen(tester, s.centerIn(format.cellRect(s.cell)), region: region);
+
+    testWidgets('새해 스티커·별·하트가 앞에 보이고, 크리스마스 스티커는 지난 시즌 묶음을 펴면 붙일 수 있다',
+        (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      for (final k in StickerKind.current) {
+        expect(palette(k), findsOneWidget, reason: k.label);
+      }
+      for (final k in StickerKind.past) {
+        expect(palette(k), findsNothing, reason: '${k.label}은 접혀 있다');
+      }
+      expect(tester.widget<PastSeasonToggle>(pastStickers).expanded, isFalse);
+      // 내 이미지 버튼은 지금 시즌 스티커 바로 뒤, 지난 시즌 묶음보다 앞.
+      final mine = find.byKey(const Key('photobooth-sticker-my-image'));
+      expect(tester.getRect(pastStickers).top,
+          greaterThanOrEqualTo(tester.getRect(mine).bottom - 1));
+
+      await tap(tester, palette(StickerKind.luckyPouch));
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers.single.kind, StickerKind.luckyPouch);
+
+      await showPast(tester, pastStickers);
+      for (final k in StickerKind.past) {
+        expect(palette(k), findsOneWidget, reason: k.label);
+      }
+      await tap(tester, palette(StickerKind.santaHat));
+      await tester.pump(debounce);
+      await tester.pump();
+      expect(composed.last.style.stickers.map((s) => s.kind),
+          [StickerKind.luckyPouch, StickerKind.santaHat]);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('스티커를 누르면 첫 칸 가운데에 놓이고, 저장본에만 그려 넣는다', (tester) async {
       Uint8List? saved;
@@ -2622,7 +2655,12 @@ void main() {
       final open = tiles();
       expect(open, hasLength(17));
       checkTiles(open);
-      // STICKER_FOLD_CHECK
+      await showPast(tester, pastStickers);
+      for (final k in StickerKind.presets) {
+        final f = find.byKey(Key('photobooth-sticker-${k.name}'));
+        expect(tester.getRect(f).right, lessThanOrEqualTo(size.width),
+            reason: '$size 스티커 ${k.label}');
+      }
       expect(tester.takeException(), isNull);
       // 형식을 바꾸면 미리보기도 그 비율로 바뀌고 화면 안에 남는다.
       for (final f in [StripFormat.strip, StripFormat.twin]) {

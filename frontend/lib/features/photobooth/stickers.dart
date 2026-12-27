@@ -4,10 +4,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/painting.dart';
 
+import 'knit_patterns.dart' show BoothSeason;
+import 'newyear_art.dart';
 import 'strip_composer.dart';
 
 // 얼굴 스티커. 모두 벡터로 직접 그린다(이미지 에셋 없음).
-// 색은 프레임과 같은 산타 레드·눈 흰색·호랑가시 초록·전구 금색에서 고른다.
+// 새해 스티커는 홍·금·아이보리, 크리스마스 스티커는 산타 레드·눈 흰색·호랑가시 초록·전구 금색.
 
 const _red = Color(0xFFC8232E);
 const _redDeep = Color(0xFF8F1820);
@@ -18,30 +20,52 @@ const _gold = Color(0xFFF2C14E);
 const _goldDeep = Color(0xFFC98A1E);
 const _antler = Color(0xFF8A5A3B);
 const _antlerLight = Color(0xFFB98352);
+const _pouchRed = Color(0xFFC8232E);
+const _ivory = Color(0xFFFFF4DD);
+const _whiteEdge = Color(0xE6FFFFFF);
 
 enum StickerKind {
-  rudolphNose('루돌프 코', 1.0),
-  santaHat('산타 모자', 0.95),
-  antlers('사슴뿔', 0.62),
-  ribbon('리본', 0.66),
+  luckyPouch('복주머니', 1.1, BoothSeason.newYear),
+  badge2027('2027', 0.5, BoothSeason.newYear),
+  firework('불꽃', 1.0, BoothSeason.newYear),
+  partyHat('파티 모자', 1.25, BoothSeason.newYear),
+  cracker('크래커', 0.8, BoothSeason.newYear),
+  sun('해', 1.0, BoothSeason.newYear),
+
+  /// 별·하트는 시즌과 상관없이 늘 보인다.
   star('별', 1.0),
-  snowman('눈사람', 1.4),
   heart('하트', 0.9),
-  gift('선물상자', 1.0),
+  rudolphNose('루돌프 코', 1.0, BoothSeason.christmas),
+  santaHat('산타 모자', 0.95, BoothSeason.christmas),
+  antlers('사슴뿔', 0.62, BoothSeason.christmas),
+  ribbon('리본', 0.66, BoothSeason.christmas),
+  snowman('눈사람', 1.4, BoothSeason.christmas),
+  gift('선물상자', 1.0, BoothSeason.christmas),
 
   /// 사용자가 기기에서 고른 이미지([PlacedSticker.image]). 비율은 이미지를 따른다.
   myImage('내 이미지', 1.0);
 
-  const StickerKind(this.label, this.aspect);
+  const StickerKind(this.label, this.aspect, [this.season]);
 
   final String label;
 
   /// 높이 / 너비.
   final double aspect;
 
-  /// 앱에 들어 있는 벡터 스티커(목록에 늘 보이는 것).
+  /// 속한 시즌. null이면 시즌과 상관없는 스티커.
+  final BoothSeason? season;
+
+  /// 앱에 들어 있는 벡터 스티커 전부.
   static final List<StickerKind> presets =
       List.unmodifiable(values.where((k) => k != myImage));
+
+  /// 목록에 늘 보이는 스티커(새해 + 시즌 무관).
+  static final List<StickerKind> current = List.unmodifiable(
+      presets.where((k) => k.season != BoothSeason.christmas));
+
+  /// 지난 시즌 묶음에 접어 두는 크리스마스 스티커.
+  static final List<StickerKind> past = List.unmodifiable(
+      presets.where((k) => k.season == BoothSeason.christmas));
 }
 
 /// 칸 위에 놓인 스티커. 위치·크기는 칸 기준이라 프레임·필터를 바꿔 다시 합성해도 그대로다.
@@ -166,6 +190,18 @@ void paintSticker(Canvas canvas, StickerKind kind, Rect box) {
   canvas.translate(box.left, box.top);
   canvas.scale(box.width);
   switch (kind) {
+    case StickerKind.luckyPouch:
+      paintPouch(canvas, _pouchRed, _gold, edge: _whiteEdge);
+    case StickerKind.badge2027:
+      _badge2027(canvas);
+    case StickerKind.firework:
+      _fireworkSticker(canvas);
+    case StickerKind.partyHat:
+      _partyHat(canvas);
+    case StickerKind.cracker:
+      _cracker(canvas);
+    case StickerKind.sun:
+      _sunSticker(canvas);
     case StickerKind.rudolphNose:
       _nose(canvas);
     case StickerKind.santaHat:
@@ -525,6 +561,202 @@ void _giftSticker(Canvas canvas) {
         ..color = const Color(0xCCFFFFFF));
 }
 
+/// "2027" 금빛 배지(폭 1, 높이 0.5). 흰 테두리라 어느 사진 위에서도 보인다.
+void _badge2027(Canvas canvas) {
+  final pill = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(0.03, 0.05, 0.94, 0.4), const Radius.circular(0.2));
+  canvas.drawRRect(
+      pill.shift(const Offset(0, 0.02)), Paint()..color = const Color(0x33000000));
+  canvas.drawRRect(
+      pill,
+      Paint()
+        ..shader = ui.Gradient.linear(
+            const Offset(0, 0.05),
+            const Offset(0, 0.45),
+            const [Color(0xFFFFE08A), _gold, _goldDeep],
+            const [0, 0.55, 1]));
+  canvas.drawRRect(
+      pill,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.03
+        ..color = _whiteEdge);
+  const h = 0.2;
+  final w = digitsWidth('2027', h);
+  paintDigits(canvas, '2027', Offset(0.5 - w / 2, 0.15), h, _redDeep,
+      stroke: 0.18);
+  canvas.drawPath(
+      sparklePath(const Offset(0.9, 0.08), 0.07), Paint()..color = _ivory);
+}
+
+/// 금빛 불꽃 한 송이 안에 홍색 불꽃(폭 1, 높이 1).
+void _fireworkSticker(Canvas canvas) {
+  const c = Offset(0.5, 0.5);
+  // 사진 위에서도 보이게 흰 불꽃을 조금 굵게 깔고 위에 색 불꽃을 그린다.
+  paintBurst(canvas, c, 0.44, _whiteEdge, rays: 16, width: 0.13);
+  paintBurst(canvas, c, 0.44, _gold, rays: 16, width: 0.07);
+  paintBurst(canvas, c, 0.24, _redLight, rays: 10, turn: 0.5, width: 0.11);
+  canvas.drawPath(
+      sparklePath(const Offset(0.86, 0.12), 0.08), Paint()..color = _gold);
+  canvas.drawPath(
+      sparklePath(const Offset(0.12, 0.84), 0.06), Paint()..color = _gold);
+}
+
+/// 줄무늬 고깔 파티 모자(폭 1, 높이 1.25). 아래 가장자리가 머리에 얹힌다.
+void _partyHat(Canvas canvas) {
+  final cone = Path()
+    ..moveTo(0.5, 0.14)
+    ..lineTo(0.9, 1.08)
+    ..quadraticBezierTo(0.5, 1.2, 0.1, 1.08)
+    ..close();
+  canvas.drawPath(cone, Paint()..color = _pouchRed);
+  canvas.save();
+  canvas.clipPath(cone);
+  final stripe = Paint()..color = _gold;
+  for (var i = 0; i < 5; i++) {
+    final y = 0.3 + i * 0.2;
+    canvas.drawPath(
+        Path()
+          ..moveTo(0, y)
+          ..lineTo(1, y - 0.18)
+          ..lineTo(1, y - 0.1)
+          ..lineTo(0, y + 0.08)
+          ..close(),
+        stripe);
+  }
+  final dot = Paint()..color = _ivory;
+  for (final p in const [
+    Offset(0.42, 0.5),
+    Offset(0.6, 0.78),
+    Offset(0.36, 0.96)
+  ]) {
+    canvas.drawCircle(p, 0.035, dot);
+  }
+  canvas.restore();
+  canvas.drawPath(
+      cone,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.03
+        ..strokeJoin = StrokeJoin.round
+        ..color = _whiteEdge);
+  // 꼭대기 방울과 아래 띠.
+  canvas.drawCircle(const Offset(0.5, 0.11), 0.09, Paint()..color = _gold);
+  canvas.drawCircle(const Offset(0.47, 0.08), 0.03, Paint()..color = _ivory);
+  canvas.drawPath(
+      Path()
+        ..moveTo(0.1, 1.08)
+        ..quadraticBezierTo(0.5, 1.2, 0.9, 1.08),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.07
+        ..strokeCap = StrokeCap.round
+        ..color = _gold);
+}
+
+/// 터뜨린 파티 크래커(폭 1, 높이 0.8). 왼쪽 아래 고깔에서 오른쪽 위로 종이꽃가루가 터진다.
+void _cracker(Canvas canvas) {
+  const tip = Offset(0.06, 0.74);
+  const lip1 = Offset(0.28, 0.36);
+  const lip2 = Offset(0.44, 0.52);
+  final cone = Path()
+    ..moveTo(tip.dx, tip.dy)
+    ..lineTo(lip1.dx, lip1.dy)
+    ..lineTo(lip2.dx, lip2.dy)
+    ..close();
+  canvas.drawPath(cone, Paint()..color = _gold);
+  final band = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.05
+    ..color = _pouchRed;
+  canvas.save();
+  canvas.clipPath(cone);
+  for (final t in const [0.3, 0.55, 0.8]) {
+    canvas.drawLine(
+        Offset.lerp(tip, lip1, t)!, Offset.lerp(tip, lip2, t)!, band);
+  }
+  canvas.restore();
+  canvas.drawPath(
+      cone,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.025
+        ..strokeJoin = StrokeJoin.round
+        ..color = _whiteEdge);
+  // 꼬불꼬불 날아가는 띠 두 줄.
+  Paint ribbon(Color c) => Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.04
+    ..strokeCap = StrokeCap.round
+    ..color = c;
+  canvas.drawPath(
+      Path()
+        ..moveTo(0.38, 0.4)
+        ..cubicTo(0.46, 0.2, 0.56, 0.36, 0.62, 0.16)
+        ..cubicTo(0.66, 0.04, 0.76, 0.1, 0.8, 0.05),
+      ribbon(_redLight));
+  canvas.drawPath(
+      Path()
+        ..moveTo(0.42, 0.46)
+        ..cubicTo(0.58, 0.4, 0.62, 0.54, 0.78, 0.44)
+        ..cubicTo(0.86, 0.4, 0.9, 0.5, 0.95, 0.42),
+      ribbon(_gold));
+  const bits = [
+    (Offset(0.56, 0.07), _gold),
+    (Offset(0.7, 0.26), _pouchRed),
+    (Offset(0.86, 0.2), _ivory),
+    (Offset(0.9, 0.62), _gold),
+    (Offset(0.66, 0.62), _redLight),
+    (Offset(0.5, 0.26), _ivory),
+  ];
+  for (final (p, c) in bits) {
+    canvas.drawCircle(p, 0.042, Paint()..color = _whiteEdge);
+    canvas.drawCircle(p, 0.03, Paint()..color = c);
+  }
+  canvas.drawPath(
+      sparklePath(const Offset(0.93, 0.08), 0.05), Paint()..color = _gold);
+}
+
+/// 둥근 해(폭 1, 높이 1). 금빛 햇살과 붉은 해.
+void _sunSticker(Canvas canvas) {
+  const c = Offset(0.5, 0.5);
+  final rays = Path();
+  for (var i = 0; i < 12; i++) {
+    final a = i / 12 * math.pi * 2;
+    final d = Offset(math.cos(a), math.sin(a));
+    final n = Offset(-d.dy, d.dx);
+    final base = c + d * 0.3;
+    final len = i.isEven ? 0.47 : 0.41;
+    rays
+      ..moveTo(base.dx + n.dx * 0.07, base.dy + n.dy * 0.07)
+      ..lineTo(c.dx + d.dx * len, c.dy + d.dy * len)
+      ..lineTo(base.dx - n.dx * 0.07, base.dy - n.dy * 0.07)
+      ..close();
+  }
+  canvas.drawPath(
+      rays,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.04
+        ..strokeJoin = StrokeJoin.round
+        ..color = _whiteEdge);
+  canvas.drawPath(rays, Paint()..color = _gold);
+  canvas.drawCircle(c, 0.3, Paint()..color = _whiteEdge);
+  canvas.drawCircle(
+      c,
+      0.27,
+      Paint()
+        ..shader = ui.Gradient.radial(
+            const Offset(0.42, 0.4),
+            0.36,
+            const [Color(0xFFFFC266), Color(0xFFF2703A), Color(0xFFD5412C)],
+            const [0, 0.6, 1]));
+  canvas.drawOval(
+      Rect.fromCenter(
+          center: const Offset(0.4, 0.38), width: 0.14, height: 0.08),
+      Paint()..color = const Color(0x8CFFFFFF));
+}
+
 /// 칸 정규 좌표의 얼굴([face])에 맞춰 스티커를 놓는다. 칸이 4:3이라 계산은 칸 폭 단위로 한다.
 PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
     {required int id, ui.Image? image}) {
@@ -534,6 +766,38 @@ PlacedSticker placeOnFace(StickerKind kind, int cell, Rect face,
   late double w, cx, cy;
   var rotation = 0.0;
   switch (kind) {
+    case StickerKind.luckyPouch:
+      // 얼굴 왼쪽 아래, 들고 있는 듯이.
+      w = fw * 0.55;
+      cx = fx - w * 0.45;
+      cy = fy + fh * 1.0;
+      rotation = -0.12;
+    case StickerKind.badge2027:
+      w = fw * 1.1;
+      cx = fx + fw / 2;
+      cy = fy - fh * 0.2 - 0.5 * w * kind.aspect;
+    case StickerKind.firework:
+      // 머리 오른쪽 위.
+      w = fw * 0.7;
+      cx = fx + fw + w * 0.15;
+      cy = fy - fh * 0.1;
+    case StickerKind.partyHat:
+      // 모자 아래 가장자리(그림 높이의 90%)가 머리선에 걸치게, 살짝 기울여.
+      w = fw * 0.62;
+      cx = fx + fw * 0.6;
+      cy = fy - fh * 0.15 - (0.9 - 0.5) * w * kind.aspect;
+      rotation = 0.22;
+    case StickerKind.cracker:
+      // 얼굴 오른쪽 아래.
+      w = fw * 0.6;
+      cx = fx + fw + w * 0.3;
+      cy = fy + fh * 0.95;
+      rotation = -0.1;
+    case StickerKind.sun:
+      // 머리 왼쪽 위.
+      w = fw * 0.6;
+      cx = fx - w * 0.35;
+      cy = fy - fh * 0.05;
     case StickerKind.rudolphNose:
       w = fw * 0.28;
       cx = fx + fw / 2;
