@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/ledger/item_entries_page.dart';
 import 'package:gossiplog/features/ledger/ledger_settings_page.dart';
 import 'package:gossiplog/features/ledger/state/ledger_api.dart';
@@ -13,12 +14,19 @@ import 'package:gossiplog/features/ledger/state/ledger_provider.dart';
 
 import 'fake_ledger_api.dart';
 
-Widget _app(FakeLedgerApi api, GoRouter router) => ProviderScope(
+Widget _app(FakeLedgerApi api, GoRouter router,
+        {ThemeMode mode = ThemeMode.light}) =>
+    ProviderScope(
       overrides: [
         ledgerApiProvider.overrideWithValue(api),
         ledgerTodayProvider.overrideWithValue(() => DateTime(2026, 12, 9)),
       ],
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: mode,
+        routerConfig: router,
+      ),
     );
 
 GoRouter _router() {
@@ -42,13 +50,14 @@ GoRouter _router() {
   return router;
 }
 
-Future<void> _pump(
-    WidgetTester tester, FakeLedgerApi api, String initial) async {
-  tester.view.physicalSize = const Size(390, 844);
+Future<void> _pump(WidgetTester tester, FakeLedgerApi api, String initial,
+    {Size size = const Size(390, 844),
+    ThemeMode mode = ThemeMode.light}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final router = _router();
-  await tester.pumpWidget(_app(api, router));
+  await tester.pumpWidget(_app(api, router, mode: mode));
   // 앱처럼 첫 화면 위에 하위 화면을 push한다.
   router.push(initial);
   await tester.pumpAndSettle();
@@ -326,5 +335,96 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.leaveCalls, 1);
     expect(find.text('HOME'), findsOneWidget);
+  });
+
+  Finder dueField() => find.byKey(const ValueKey('ledger-due-day'));
+
+  testWidgets('settings adds a fixed item with a due day', (tester) async {
+    final api = FakeLedgerApi(month: fakeMonth());
+    await _pump(tester, api, '/ledger/settings');
+
+    await tester.ensureVisible(find.text('항목 추가'));
+    await tester.tap(find.text('항목 추가'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find
+            .descendant(
+                of: find.byType(AlertDialog), matching: find.byType(TextField))
+            .first,
+        '보험료');
+    await tester.tap(find.text('고정비'));
+    await tester.pump();
+    await tester.enterText(dueField(), '25');
+    await tester.pump();
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+    expect(api.addedItems.single.dueDay, 25);
+  });
+
+  testWidgets('variable items have no due day field', (tester) async {
+    await _pump(tester, FakeLedgerApi(month: fakeMonth()), '/ledger/settings');
+    await tester.ensureVisible(find.text('항목 추가'));
+    await tester.tap(find.text('항목 추가'));
+    await tester.pumpAndSettle();
+    expect(dueField(), findsNothing);
+  });
+
+  testWidgets('settings changes, clears and validates a due day',
+      (tester) async {
+    final api = FakeLedgerApi(
+        month: fakeMonth(items: const [
+      ItemView(
+          id: 1,
+          name: '월세·관리비',
+          ownerSeat: 1,
+          kind: LedgerItemKind.fixed,
+          dueDay: 25),
+    ]));
+    await _pump(tester, api, '/ledger/settings');
+
+    Future<void> open() async {
+      await tester.tap(find.text('월세·관리비'));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await tester.enterText(dueField(), '32');
+    await tester.pump();
+    expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '저장'))
+            .onPressed,
+        isNull);
+    await tester.enterText(dueField(), '27');
+    await tester.pump();
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+    expect(api.patchedItems.last.$2, {'dueDay': 27});
+
+    await open();
+    await tester.enterText(dueField(), '');
+    await tester.pump();
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+    expect(api.patchedItems.last.$2, {'clearDueDay': true});
+  });
+
+  group('layout', () {
+    const sizes = [Size(390, 844), Size(390, 664), Size(1180, 820)];
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      for (final size in sizes) {
+        testWidgets(
+            'item and settings fit ${size.width}x${size.height} ${mode.name}',
+            (tester) async {
+          final api = FakeLedgerApi(month: fakeMonth(partnerJoined: true))
+            ..entriesResult = _entries;
+          await _pump(tester, api, '/ledger/item/3', size: size, mode: mode);
+          expect(find.text('코스트코'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await _pump(tester, api, '/ledger/settings', size: size, mode: mode);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
   });
 }

@@ -222,7 +222,8 @@ class _Settings extends ConsumerWidget {
     if (!item.isFixed) return '변동비, 쓸 때마다 적기';
     final amount =
         item.fixedAmount == null ? '금액은 그때그때' : won(item.fixedAmount!);
-    return '고정비, $amount';
+    final due = item.dueDay == null ? '' : ', 매달 ${item.dueDay}일';
+    return '고정비, $amount$due';
   }
 }
 
@@ -249,6 +250,8 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
   late final _name = TextEditingController(text: widget.item?.name ?? '');
   late final _amount =
       TextEditingController(text: widget.item?.fixedAmount?.toString() ?? '');
+  late final _due =
+      TextEditingController(text: widget.item?.dueDay?.toString() ?? '');
   late LedgerItemKind _kind = widget.item?.kind ?? LedgerItemKind.variable;
   late int _owner = widget.item?.ownerSeat ?? widget.view.mySeat;
   bool _busy = false;
@@ -260,6 +263,7 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
   void dispose() {
     _name.dispose();
     _amount.dispose();
+    _due.dispose();
     super.dispose();
   }
 
@@ -286,12 +290,17 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
 
   Future<void> _save() {
     final name = _name.text.trim();
-    final amount =
-        _kind == LedgerItemKind.fixed ? int.tryParse(_amount.text) : null;
+    final fixed = _kind == LedgerItemKind.fixed;
+    final amount = fixed ? int.tryParse(_amount.text) : null;
+    final due = fixed ? int.tryParse(_due.text) : null;
     final item = widget.item;
     if (item == null) {
       return _run((api) => api.addItem(ItemInput(
-          name: name, ownerSeat: _owner, kind: _kind, fixedAmount: amount)));
+          name: name,
+          ownerSeat: _owner,
+          kind: _kind,
+          fixedAmount: amount,
+          dueDay: due)));
     }
     // 바뀐 필드만 보낸다. null은 서버에서 "그대로"로 읽는다.
     final patch = <String, dynamic>{
@@ -300,6 +309,8 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
       if (!_isOther && _owner != item.ownerSeat) 'ownerSeat': _owner,
       if (amount != null && amount != item.fixedAmount) 'fixedAmount': amount,
       if (amount == null && item.fixedAmount != null) 'clearFixedAmount': true,
+      if (fixed && due != null && due != item.dueDay) 'dueDay': due,
+      if (fixed && due == null && item.dueDay != null) 'clearDueDay': true,
     };
     if (patch.isEmpty) {
       Navigator.of(context).pop();
@@ -312,11 +323,15 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
   Widget build(BuildContext context) {
     final names = {for (final m in widget.view.members) m.seat: m.name};
     // 고정 금액은 비워 두거나 1원 이상이어야 한다.
+    // 납부일은 비워 두거나 1~31일이다.
     final fixedAmount = int.tryParse(_amount.text);
+    final dueDay = int.tryParse(_due.text);
     final valid = _name.text.trim().isNotEmpty &&
         (_kind != LedgerItemKind.fixed ||
-            _amount.text.isEmpty ||
-            (fixedAmount != null && fixedAmount > 0));
+            ((_amount.text.isEmpty ||
+                    (fixedAmount != null && fixedAmount > 0)) &&
+                (_due.text.isEmpty ||
+                    (dueDay != null && dueDay >= 1 && dueDay <= 31))));
     return AlertDialog(
       title: Text(widget.item == null ? '항목 추가' : '항목 고치기'),
       content: SingleChildScrollView(
@@ -359,6 +374,24 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
                     labelText: '고정 금액 (선택)',
                     helperText: '적어 두면 첫 화면에서 한 번 눌러 냄 처리한다',
                     suffixText: '원',
+                  ),
+                ),
+              if (_kind == LedgerItemKind.fixed)
+                TextField(
+                  key: const ValueKey('ledger-due-day'),
+                  controller: _due,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(2),
+                  ],
+                  style: const TextStyle(fontSize: 16),
+                  decoration: const InputDecoration(
+                    labelText: '납부일 (선택)',
+                    helperText: '매달 이 날 기준으로 순서와 지남·곧을 보여 준다',
+                    prefixText: '매달 ',
+                    suffixText: '일',
                   ),
                 ),
             ],
