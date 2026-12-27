@@ -64,9 +64,15 @@ class PhotoboothPage extends ConsumerStatefulWidget {
 class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     with WidgetsBindingObserver {
   _Stage _stage = _Stage.capture;
-  // 결과 화면에서 고르는 배경지 패턴·색과 저장 형식. 처음 결과는 노르딕 니트·레드·스토리.
+  // 결과 화면에서 고르는 배경지 패턴·색과 저장 형식. 처음 결과는 불꽃놀이·밤하늘·스토리(새해).
   BoothPattern _pattern = BoothPattern.values.first;
   BoothPalette _palette = BoothPalette.values.first;
+  // 지난 시즌(크리스마스) 배경지·색 묶음을 폈는지. 크리스마스 것을 고른 동안은 접지 않는다.
+  bool _pastSeason = false;
+  bool get _showPastSeason =>
+      _pastSeason ||
+      (!_useBackdrop && _pattern.season == BoothSeason.christmas) ||
+      _palette.season == BoothSeason.christmas;
   StripFormat _format = StripFormat.values.first;
   PhotoFilter _filter = PhotoFilter.original;
   // 미리보기에 눈 내리기 / 결과 칸에 눈 뿌리기. 결과의 눈 배치는 [_snowSeed]로 고정한다.
@@ -2025,65 +2031,100 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
-  /// 배경지 패턴 고르기. 지금 고른 색으로 그린 견본 타일 + 끝에 "내 이미지".
+  /// 배경지 패턴 고르기. 지금 고른 색으로 그린 견본 타일. 새해 패턴 뒤에 "내 이미지".
   Widget _patternGrid() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         BoothSectionTitle('배경지',
             value: _useBackdrop ? '내 이미지' : _pattern.label),
-        LayoutBuilder(builder: (context, c) {
-          const gap = 8.0;
-          const perRow = 4;
-          final w = (c.maxWidth - gap * (perRow - 1)) / perRow;
-          return Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: [
-              for (final p in BoothPattern.values)
-                _PatternTile(
-                  key: Key('photobooth-pattern-${p.name}'),
-                  pattern: p,
-                  palette: _palette,
-                  selected: p == _pattern && !_useBackdrop,
-                  width: w,
-                  onTap: () => _changePattern(p),
-                ),
-              _MyBackdropTile(
-                key: const Key('photobooth-pattern-my-image'),
-                image: _backdrop,
-                selected: _useBackdrop,
-                width: w,
-                onTap: _pickingImage ? null : _onMyBackdropTap,
-              ),
-            ],
-          );
-        }),
+        _patternTiles(BoothPattern.newYear, withMyImage: true),
+      ],
+    );
+  }
+
+  Widget _patternTiles(List<BoothPattern> patterns,
+      {bool withMyImage = false}) {
+    return LayoutBuilder(builder: (context, c) {
+      const gap = 8.0;
+      const perRow = 4;
+      final w = (c.maxWidth - gap * (perRow - 1)) / perRow;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final p in patterns)
+            _PatternTile(
+              key: Key('photobooth-pattern-${p.name}'),
+              pattern: p,
+              palette: _palette,
+              selected: p == _pattern && !_useBackdrop,
+              width: w,
+              onTap: () => _changePattern(p),
+            ),
+          if (withMyImage)
+            _MyBackdropTile(
+              key: const Key('photobooth-pattern-my-image'),
+              image: _backdrop,
+              selected: _useBackdrop,
+              width: w,
+              onTap: _pickingImage ? null : _onMyBackdropTap,
+            ),
+        ],
+      );
+    });
+  }
+
+  Widget _paletteSwatches(List<BoothPalette> palettes) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      children: [
+        for (final c in palettes)
+          _PaletteSwatch(
+            key: Key('photobooth-palette-${c.name}'),
+            palette: c,
+            selected: c == _palette,
+            onTap: () => _changePalette(c),
+          ),
       ],
     );
   }
 
   Widget _paletteRow() {
+    final open = _showPastSeason;
+    // 크리스마스 것을 고른 동안은 접으면 고른 값이 사라져 보여서 접지 않는다.
+    final locked = !_pastSeasonClosable;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         BoothSectionTitle('색', value: _palette.label),
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          children: [
-            for (final c in BoothPalette.values)
-              _PaletteSwatch(
-                key: Key('photobooth-palette-${c.name}'),
-                palette: c,
-                selected: c == _palette,
-                onTap: () => _changePalette(c),
-              ),
-          ],
+        _paletteSwatches(BoothPalette.newYear),
+        const SizedBox(height: 14),
+        PastSeasonToggle(
+          key: const Key('photobooth-past-season'),
+          label: '지난 시즌 크리스마스',
+          detail: '배경지 ${BoothPattern.christmas.length}개, '
+              '색 ${BoothPalette.christmas.length}개',
+          expanded: open,
+          onTap: locked
+              ? null
+              : () => setState(() => _pastSeason = !_pastSeason),
         ),
+        if (open) ...[
+          const SizedBox(height: 10),
+          _patternTiles(BoothPattern.christmas),
+          const SizedBox(height: 12),
+          _paletteSwatches(BoothPalette.christmas),
+        ],
       ],
     );
   }
+
+  /// 지금 고른 배경지·색이 모두 새해 것이면 지난 시즌 묶음을 접을 수 있다.
+  bool get _pastSeasonClosable =>
+      (_useBackdrop || _pattern.season == BoothSeason.newYear) &&
+      _palette.season == BoothSeason.newYear;
 
   Widget _formatRow() {
     return Column(

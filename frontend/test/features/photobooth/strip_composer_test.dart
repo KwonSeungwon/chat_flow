@@ -224,7 +224,7 @@ void main() {
     test('비었거나 공백뿐이면 기본 문구', () {
       expect(normalizeCaption(''), defaultCaption);
       expect(normalizeCaption('   '), defaultCaption);
-      expect(defaultCaption, 'Merry Christmas');
+      expect(defaultCaption, '새해 복 많이 받으세요');
     });
 
     test('앞뒤 공백을 지우고 글자(grapheme) 기준으로 상한에서 자른다', () {
@@ -241,9 +241,13 @@ void main() {
           await rootBundle.load('assets/google_fonts/NotoSansKR-Bold.ttf');
       await (FontLoader('CaptionTestFont')..addFont(Future.value(font))).load();
       const ff = 'CaptionTestFont';
-      expect(
-          captionFontSize(defaultCaption, fontFamily: ff), captionBaseFontSize,
-          reason: '기본 문구는 기본 크기');
+      // 기본 문구(새해 복 많이 받으세요)는 한글 열 자라 조금 줄지만 크게 보인다.
+      final def = captionFontSize(defaultCaption, fontFamily: ff);
+      expect(def, greaterThanOrEqualTo(70), reason: '기본 문구는 크게');
+      expect(captionWidth(defaultCaption, def, fontFamily: ff),
+          lessThanOrEqualTo(StripLayout.captionMaxWidth));
+      expect(captionFontSize('Happy 2027', fontFamily: ff), captionBaseFontSize,
+          reason: '짧은 문구는 기본 크기');
       final long = 'W' * captionMaxChars;
       final size = captionFontSize(long, fontFamily: ff);
       expect(size, lessThan(captionBaseFontSize));
@@ -289,9 +293,9 @@ void main() {
   });
 
   group('배경지 패턴 × 색', () {
-    test('기본은 노르딕 니트 · 레드', () {
-      expect(const StripStyle().pattern, BoothPattern.nordic);
-      expect(const StripStyle().palette, BoothPalette.red);
+    test('기본은 불꽃놀이 · 밤하늘(새해)', () {
+      expect(const StripStyle().pattern, BoothPattern.fireworks);
+      expect(const StripStyle().palette, BoothPalette.midnight);
     });
 
     test('패턴이나 색을 바꾸면 배경이 바뀌고 칸 안 사진은 그대로다', () async {
@@ -321,6 +325,7 @@ void main() {
     });
 
     for (final p in [
+      ...BoothPattern.newYear,
       BoothPattern.snowman,
       BoothPattern.mongle,
       BoothPattern.crayon
@@ -531,8 +536,13 @@ void main() {
       final c = BoothPalette.values[i++ % BoothPalette.values.length];
       final png = await composeStrip(
           shots,
-          StripStyle(
-              pattern: p, palette: c, caption: '우리 둘의 첫 크리스마스', memo: '첫눈 온 날'),
+          p.season == BoothSeason.newYear
+              ? StripStyle(pattern: p, palette: c, memo: '첫 해돋이')
+              : StripStyle(
+                  pattern: p,
+                  palette: c,
+                  caption: '우리 둘의 첫 크리스마스',
+                  memo: '첫눈 온 날'),
           date,
           fontFamily: 'XmasPreviewFont');
       File('$outDir/story-${p.name}-${c.name}.png').writeAsBytesSync(png);

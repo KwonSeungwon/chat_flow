@@ -241,8 +241,27 @@ void main() {
     await tester.pump();
   }
 
+  final pastSeason = find.byKey(const Key('photobooth-past-season'));
+  final pastStickers = find.byKey(const Key('photobooth-past-stickers'));
+
+  /// 접힌 지난 시즌(크리스마스) 묶음을 편다. 이미 펴져 있으면 그대로 둔다.
+  Future<void> showPast(WidgetTester tester, Finder toggle) async {
+    if (tester.widget<PastSeasonToggle>(toggle).expanded) return;
+    await tester.ensureVisible(toggle);
+    await tester.pump();
+    await tester.tap(toggle);
+    await tester.pump();
+  }
+
   /// 패널이 스크롤 안에 있어 화면 밖일 수 있다. 보이게 옮긴 뒤 누른다.
+  /// 크리스마스 배경지·색·스티커는 지난 시즌 묶음에 접혀 있어 안 보이면 먼저 편다.
   Future<void> tap(WidgetTester tester, Finder f) async {
+    if (f.evaluate().isEmpty) {
+      if (pastSeason.evaluate().isNotEmpty) await showPast(tester, pastSeason);
+      if (f.evaluate().isEmpty && pastStickers.evaluate().isNotEmpty) {
+        await showPast(tester, pastStickers);
+      }
+    }
     await tester.ensureVisible(f);
     await tester.pump();
     await tester.tap(f);
@@ -335,12 +354,16 @@ void main() {
     expect(find.text('다시 찍기'), findsOneWidget);
     // 결과 화면에선 카메라를 끈다.
     expect(cameras.single.disposed, isTrue);
-    // 결과 화면에 배경지 10종이 모두 있고 첫 번째가 골라져 있다.
-    expect(BoothPattern.values, hasLength(10));
-    for (final f in BoothPattern.values) {
+    // 결과 화면에 새해 배경지 6종이 있고 첫 번째(불꽃놀이)가 골라져 있다.
+    // 크리스마스 10종은 지난 시즌 묶음에 접혀 있다.
+    expect(BoothPattern.values.first, BoothPattern.fireworks);
+    for (final f in BoothPattern.newYear) {
       expect(frameThumb(f), findsOneWidget);
       expect(tester.getSemantics(frameThumb(f)),
           isSemantics(isSelected: f == BoothPattern.values.first));
+    }
+    for (final f in BoothPattern.christmas) {
+      expect(frameThumb(f), findsNothing, reason: '${f.label}은 접혀 있다');
     }
     expect(find.text(BoothPattern.values.first.label), findsOneWidget,
         reason: '고른 배경지 이름을 보여 준다');
@@ -1091,18 +1114,17 @@ void main() {
     expect(find.text('사진 저장'), findsOneWidget);
   });
 
-  testWidgets('그림 패턴 3종(눈사람·몽글 친구들·크레용 낙서)은 하트 뒤, 내 이미지 앞에 있고 고르면 다시 합성한다',
+  testWidgets('그림 패턴 3종(눈사람·몽글 친구들·크레용 낙서)은 지난 시즌 묶음의 하트 뒤에 있고 고르면 다시 합성한다',
       (tester) async {
     await pump(tester);
     await shootAll(tester);
+    await showPast(tester, pastSeason);
     final order = [
       BoothPattern.hearts,
       BoothPattern.snowman,
       BoothPattern.mongle,
       BoothPattern.crayon,
-    ].map((p) => tester.getRect(frameThumb(p))).toList()
-      ..add(
-          tester.getRect(find.byKey(const Key('photobooth-pattern-my-image'))));
+    ].map((p) => tester.getRect(frameThumb(p))).toList();
     for (var i = 1; i < order.length; i++) {
       final a = order[i - 1], b = order[i];
       expect(b.top > a.top + 1 || (b.top - a.top).abs() < 1 && b.left > a.left,
@@ -1124,6 +1146,60 @@ void main() {
       expect(tester.getSemantics(frameThumb(p)), isSemantics(isSelected: true));
       expect(find.text(p.label), findsOneWidget);
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('새해 배경지·색·내 이미지가 앞에 있고, 크리스마스 배경지·색은 지난 시즌 묶음을 펴야 보인다',
+      (tester) async {
+    await pump(tester);
+    await shootAll(tester);
+    final palette = find.byKey(Key('photobooth-palette-${BoothPalette.red.name}'));
+    final mine = find.byKey(const Key('photobooth-pattern-my-image'));
+    for (final c in BoothPalette.newYear) {
+      expect(find.byKey(Key('photobooth-palette-${c.name}')), findsOneWidget);
+    }
+    expect(palette, findsNothing, reason: '크리스마스 색은 접혀 있다');
+    expect(mine, findsOneWidget);
+    expect(find.textContaining('지난 시즌 크리스마스'), findsOneWidget);
+    expect(tester.widget<PastSeasonToggle>(pastSeason).expanded, isFalse);
+
+    await showPast(tester, pastSeason);
+    expect(tester.widget<PastSeasonToggle>(pastSeason).expanded, isTrue);
+    for (final f in BoothPattern.christmas) {
+      expect(frameThumb(f), findsOneWidget, reason: f.label);
+      // 지난 시즌 묶음은 새해 배경지와 내 이미지 뒤(아래)에 놓인다.
+      expect(tester.getRect(frameThumb(f)).top,
+          greaterThan(tester.getRect(mine).bottom - 1));
+    }
+    for (final c in BoothPalette.christmas) {
+      expect(find.byKey(Key('photobooth-palette-${c.name}')), findsOneWidget);
+    }
+
+    // 크리스마스 배경지·색을 골라도 그대로 합성하고, 고른 동안은 묶음을 접지 않는다.
+    await tapFrame(tester, BoothPattern.nordic);
+    await tester.pump();
+    await tester.pump();
+    await tap(tester, palette);
+    await tester.pump();
+    await tester.pump();
+    expect(composed.last.style.pattern, BoothPattern.nordic);
+    expect(composed.last.style.palette, BoothPalette.red);
+    await tap(tester, pastSeason);
+    await tester.pump();
+    expect(frameThumb(BoothPattern.nordic), findsOneWidget,
+        reason: '고른 배경지가 숨지 않는다');
+
+    // 새해 배경지·색으로 돌아가면 접을 수 있다.
+    await tapFrame(tester, BoothPattern.sunrise);
+    await tester.pump();
+    await tester.pump();
+    await tap(tester,
+        find.byKey(Key('photobooth-palette-${BoothPalette.hong.name}')));
+    await tester.pump();
+    await tester.pump();
+    await tap(tester, pastSeason);
+    await tester.pump();
+    expect(frameThumb(BoothPattern.nordic), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1163,7 +1239,7 @@ void main() {
     composeHolds = [];
     await tapFrame(tester, BoothPattern.candy);
     await tester.pump();
-    await tapFrame(tester, BoothPattern.nordic);
+    await tapFrame(tester, BoothPattern.fireworks);
     await tester.pump();
     expect(composeHolds, hasLength(1), reason: '화면과 같은 꾸미기라 합성할 것이 없다');
     composeHolds!.single.complete(Uint8List.fromList([..._png, 55]));
@@ -1200,17 +1276,17 @@ void main() {
     Finder formatChip(StripFormat f) =>
         find.byKey(Key('photobooth-format-${f.name}'));
 
-    testWidgets('처음 결과는 노르딕 니트 · 레드 · 스토리, 고른 값이 표시된다', (tester) async {
+    testWidgets('처음 결과는 불꽃놀이 · 밤하늘 · 스토리(새해), 고른 값이 표시된다', (tester) async {
       await pump(tester);
       await shootAll(tester);
       final s = composed.single.style;
       expect([s.pattern, s.palette, s.format],
-          [BoothPattern.nordic, BoothPalette.red, StripFormat.story]);
-      expect(tester.getSemantics(paletteSwatch(BoothPalette.red)),
+          [BoothPattern.fireworks, BoothPalette.midnight, StripFormat.story]);
+      expect(tester.getSemantics(paletteSwatch(BoothPalette.midnight)),
           isSemantics(isSelected: true));
       expect(tester.getSemantics(formatChip(StripFormat.story)),
           isSemantics(isSelected: true));
-      expect(find.text('레드'), findsOneWidget);
+      expect(find.text('밤하늘'), findsOneWidget);
       expect(find.text('1080×1920'), findsOneWidget);
     });
 
@@ -1298,9 +1374,10 @@ void main() {
     expect(tester.getSemantics(takeTile(0)), isSemantics(hasTapAction: true));
     await pickAndFinish(tester);
     for (final f in [
-      frameThumb(BoothPattern.dots),
+      frameThumb(BoothPattern.sunrise),
       find.byKey(const Key('photobooth-pattern-my-image')),
-      find.byKey(const Key('photobooth-palette-navy')),
+      find.byKey(const Key('photobooth-palette-hong')),
+      pastSeason,
       find.byKey(const Key('photobooth-format-twin')),
       find.byKey(const Key('photobooth-save')),
     ]) {
@@ -1395,7 +1472,7 @@ void main() {
     testWidgets('비워 두면 기본 문구로 합성한다', (tester) async {
       await pump(tester);
       await shootAll(tester);
-      expect(composed.single.caption, 'Merry Christmas');
+      expect(composed.single.caption, '새해 복 많이 받으세요');
     });
 
     testWidgets('결과 화면 문구 입력칸은 16px 이상이고 앞뒤 공백을 지워 합성한다', (tester) async {
@@ -1833,7 +1910,7 @@ void main() {
       composeHolds = [];
       await tapFrame(tester, BoothPattern.candy);
       await tester.pump();
-      await tapFrame(tester, BoothPattern.nordic);
+      await tapFrame(tester, BoothPattern.fireworks);
       await tester.pump();
       expect(composeHolds, hasLength(1));
       expect(saveButton(tester).onPressed, isNotNull);
@@ -2301,7 +2378,7 @@ void main() {
       expect(style.stickers.single, star);
       expect(composed.last.shots, composed.first.shots);
       expect(tester.getSemantics(mineFrame), isSemantics(isSelected: true));
-      expect(tester.getSemantics(frameThumb(BoothPattern.nordic)),
+      expect(tester.getSemantics(frameThumb(BoothPattern.fireworks)),
           isSemantics(isSelected: false));
       expect(find.text('내 이미지'), findsWidgets);
 
@@ -2338,7 +2415,7 @@ void main() {
       await tapMineFrame(tester);
       expect(composed, hasLength(1));
       expect(find.byType(SnackBar), findsNothing);
-      expect(tester.getSemantics(frameThumb(BoothPattern.nordic)),
+      expect(tester.getSemantics(frameThumb(BoothPattern.fireworks)),
           isSemantics(isSelected: true));
       picker.cancel = false;
       picker.content =
@@ -2359,7 +2436,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('배경지를 바꾸지 못했어요. 다시 골라 주세요.'), findsOneWidget);
-      expect(tester.getSemantics(frameThumb(BoothPattern.nordic)),
+      expect(tester.getSemantics(frameThumb(BoothPattern.fireworks)),
           isSemantics(isSelected: true));
       expect(made.single.debugDisposed, isFalse, reason: '다시 누르면 고른 이미지를 쓴다');
       composeHolds = null;
@@ -2477,7 +2554,7 @@ void main() {
       // 패널 순서: 배경지 → 색 → 출력 형식 → 문구·메모 → 필터 → 스티커.
       final order = [
         pattern,
-        find.byKey(const Key('photobooth-palette-red')),
+        find.byKey(const Key('photobooth-palette-midnight')),
         find.byKey(const Key('photobooth-format-story')),
         find.byKey(const Key('photobooth-caption')),
         find.byKey(const Key('photobooth-memo')),
@@ -2515,23 +2592,38 @@ void main() {
       await tester.pump();
       expect(tester.getRect(mineFrame).right, lessThanOrEqualTo(size.width),
           reason: '$size: 내 이미지 배경지');
-      // 배경지 타일 11개: 서로 겹치지 않고, 누르기 쉬운 크기, 3줄 이내.
-      final tiles = [
-        for (final p in BoothPattern.values) tester.getRect(frameThumb(p)),
-        tester.getRect(mineFrame),
-      ];
-      final rows = <int>{};
-      for (var i = 0; i < tiles.length; i++) {
-        final t = tiles[i];
-        expect(t.width, greaterThanOrEqualTo(48), reason: '$size 타일 $i 폭');
-        expect(t.height, greaterThanOrEqualTo(40), reason: '$size 타일 $i 높이');
-        rows.add(t.top.round());
-        for (var j = 0; j < i; j++) {
-          expect(t.overlaps(tiles[j]), isFalse,
-              reason: '$size 타일 $i·$j 겹침');
+      // 배경지 타일: 접힌 상태는 새해 6개 + 내 이미지 2줄 이내, 편 상태는 17개가
+      // 서로 겹치지 않고 누르기 쉬운 크기이며 화면 밖으로 넘치지 않는다.
+      List<Rect> tiles() => [
+            for (final p in BoothPattern.values)
+              if (frameThumb(p).evaluate().isNotEmpty)
+                tester.getRect(frameThumb(p)),
+            tester.getRect(mineFrame),
+          ];
+      void checkTiles(List<Rect> ts) {
+        for (var i = 0; i < ts.length; i++) {
+          final t = ts[i];
+          expect(t.width, greaterThanOrEqualTo(48), reason: '$size 타일 $i 폭');
+          expect(t.height, greaterThanOrEqualTo(40), reason: '$size 타일 $i 높이');
+          expect(t.right, lessThanOrEqualTo(size.width), reason: '$size 타일 $i');
+          for (var j = 0; j < i; j++) {
+            expect(t.overlaps(ts[j]), isFalse, reason: '$size 타일 $i·$j 겹침');
+          }
         }
       }
-      expect(rows.length, lessThanOrEqualTo(3), reason: '$size 배경지 줄 수');
+
+      final folded = tiles();
+      expect(folded, hasLength(7));
+      checkTiles(folded);
+      expect(folded.map((t) => t.top.round()).toSet().length,
+          lessThanOrEqualTo(2),
+          reason: '$size 배경지 줄 수');
+      await showPast(tester, pastSeason);
+      final open = tiles();
+      expect(open, hasLength(17));
+      checkTiles(open);
+      // STICKER_FOLD_CHECK
+      expect(tester.takeException(), isNull);
       // 형식을 바꾸면 미리보기도 그 비율로 바뀌고 화면 안에 남는다.
       for (final f in [StripFormat.strip, StripFormat.twin]) {
         await tap(tester, find.byKey(Key('photobooth-format-${f.name}')));

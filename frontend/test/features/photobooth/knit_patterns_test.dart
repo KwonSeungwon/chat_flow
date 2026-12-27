@@ -42,8 +42,14 @@ double _share(ByteData d, int w, int h, Color c, {double tol = 0.12}) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('패턴 10종(노르딕 니트가 기본, 맨 앞. 그림 패턴 3종은 끝)과 색 5종', () {
+  test('패턴 16종: 새해 6종이 앞(불꽃놀이가 기본), 크리스마스 10종은 뒤', () {
     expect(BoothPattern.values.map((p) => p.label), [
+      '불꽃놀이',
+      '해돋이',
+      '복주머니',
+      '구름 물결',
+      '골드 컨페티',
+      '2027',
       '노르딕 니트',
       '도트',
       '캔디 스트라이프',
@@ -55,8 +61,30 @@ void main() {
       '몽글 친구들',
       '크레용 낙서',
     ]);
-    expect(BoothPalette.values.map((p) => p.label),
-        ['레드', '아이보리', '포레스트 그린', '네이비', '버건디']);
+    expect(BoothPattern.newYear, BoothPattern.values.take(6));
+    expect(BoothPattern.christmas, BoothPattern.values.skip(6));
+    for (final p in BoothPattern.values) {
+      expect(p.season,
+          p.index < 6 ? BoothSeason.newYear : BoothSeason.christmas,
+          reason: p.label);
+    }
+  });
+
+  test('색 10종: 새해 5종(밤하늘이 기본)이 앞, 크리스마스 5종은 뒤', () {
+    expect(BoothPalette.values.map((p) => p.label), [
+      '밤하늘',
+      '홍',
+      '한지',
+      '먹',
+      '금빛',
+      '레드',
+      '아이보리',
+      '포레스트 그린',
+      '네이비',
+      '버건디',
+    ]);
+    expect(BoothPalette.newYear, BoothPalette.values.take(5));
+    expect(BoothPalette.christmas, BoothPalette.values.skip(5));
     for (final c in BoothPalette.values) {
       expect(_dist(c.base, c.motif), greaterThan(0.8),
           reason: '${c.label}: 바탕과 무늬가 구분된다');
@@ -142,9 +170,25 @@ void main() {
     }
   });
 
+  group('새해 패턴 × 색', () {
+    for (final p in BoothPattern.newYear) {
+      for (final c in BoothPalette.values) {
+        test('${p.label} × ${c.label}: 빈 화면이 아니고 그림이 바탕과 구분된다', () async {
+          const w = 400, h = 400;
+          final d = await _render(w, h, (canvas) {
+            paintPattern(canvas, const Rect.fromLTWH(0, 0, 400, 400), p, c);
+          });
+          expect(_lumaStdDev(d, w, h), greaterThan(0.06), reason: '밝기 분산');
+          expect(_contrastShare(d, w, h, c.base, 1.6), greaterThan(0.06),
+              reason: '바탕과 대비되는 그림');
+        });
+      }
+    }
+  });
+
   test('그림 패턴은 넓은 영역의 네 모서리까지 빈틈없이 깔린다', () async {
     const w = 1200, h = 1200;
-    for (final p in _illustrated) {
+    for (final p in [..._illustrated, ...BoothPattern.newYear]) {
       const c = BoothPalette.navy;
       final d = await _render(w, h, (canvas) {
         paintPattern(canvas, const Rect.fromLTWH(0, 0, 1200, 1200), p, c,

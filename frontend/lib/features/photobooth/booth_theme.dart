@@ -245,6 +245,84 @@ class BoothSectionTitle extends StatelessWidget {
   }
 }
 
+/// 지난 시즌 묶음 펴기/접기. [onTap]이 null이면 지금은 접을 수 없다(고른 값이 그 안에 있다).
+class PastSeasonToggle extends StatelessWidget {
+  const PastSeasonToggle({
+    super.key,
+    required this.label,
+    required this.detail,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  final String label;
+  final String detail;
+  final bool expanded;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      enabled: enabled,
+      label: '$label, $detail',
+      hint: enabled ? null : '고른 것이 이 안에 있어 접을 수 없어요',
+      onTap: onTap,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: CustomPaint(
+          painter: StitchPainter(
+              color: BoothColors.subInk.withValues(alpha: 0.45),
+              radius: 22,
+              inset: 1,
+              width: 1.2),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(children: [
+                        TextSpan(
+                            text: label,
+                            style: const TextStyle(
+                                color: BoothColors.ink,
+                                fontWeight: FontWeight.w700)),
+                        TextSpan(
+                            text: '  $detail',
+                            style: const TextStyle(color: BoothColors.subInk)),
+                      ]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13.5),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedRotation(
+                    turns: expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 160),
+                    child: Icon(Icons.expand_more_rounded,
+                        size: 22,
+                        color: enabled
+                            ? BoothColors.ink
+                            : BoothColors.subInk.withValues(alpha: 0.5)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 입력칸 모양. 글자는 16px 이상(iOS Safari가 작은 입력칸을 확대한다).
 InputDecoration boothInputDecoration(
     {required String label, required String hint}) {

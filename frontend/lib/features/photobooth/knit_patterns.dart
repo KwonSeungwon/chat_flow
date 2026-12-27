@@ -3,28 +3,86 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import 'illustrated_patterns.dart';
+import 'newyear_patterns.dart';
+
+/// 배경지·색·스티커가 속한 시즌. 지금 시즌(새해)이 앞에 오고 지난 시즌(크리스마스)은
+/// 화면에서 접힌 묶음 안에 둔다.
+enum BoothSeason { newYear, christmas }
 
 /// 배경지 패턴. 모두 캔버스로 직접 그린다(이미지 에셋 없음). 색은 [BoothPalette]로 따로 고른다.
-/// 끝의 세 가지는 사용자가 요청한 그림 테마를 반복 패턴으로 그린 것이다(illustrated_patterns.dart).
+/// 앞의 여섯은 새해 패턴(newyear_patterns.dart), 뒤는 지난 시즌 크리스마스 패턴이다.
+/// 크리스마스의 끝 세 가지는 사용자가 요청한 그림 테마를 반복 패턴으로 그린 것이다(illustrated_patterns.dart).
 enum BoothPattern {
-  nordic('노르딕 니트'),
-  dots('도트'),
-  candy('캔디 스트라이프'),
-  tartan('타탄 체크'),
-  snowflake('눈꽃'),
-  trees('트리'),
-  hearts('하트'),
-  snowman('눈사람'),
-  mongle('몽글 친구들'),
-  crayon('크레용 낙서');
+  fireworks('불꽃놀이', BoothSeason.newYear),
+  sunrise('해돋이', BoothSeason.newYear),
+  pouch('복주머니', BoothSeason.newYear),
+  cloud('구름 물결', BoothSeason.newYear),
+  confetti('골드 컨페티', BoothSeason.newYear),
+  year('2027', BoothSeason.newYear),
+  nordic('노르딕 니트', BoothSeason.christmas),
+  dots('도트', BoothSeason.christmas),
+  candy('캔디 스트라이프', BoothSeason.christmas),
+  tartan('타탄 체크', BoothSeason.christmas),
+  snowflake('눈꽃', BoothSeason.christmas),
+  trees('트리', BoothSeason.christmas),
+  hearts('하트', BoothSeason.christmas),
+  snowman('눈사람', BoothSeason.christmas),
+  mongle('몽글 친구들', BoothSeason.christmas),
+  crayon('크레용 낙서', BoothSeason.christmas);
 
-  const BoothPattern(this.label);
+  const BoothPattern(this.label, this.season);
   final String label;
+  final BoothSeason season;
+
+  static final List<BoothPattern> newYear = List.unmodifiable(
+      values.where((p) => p.season == BoothSeason.newYear));
+  static final List<BoothPattern> christmas = List.unmodifiable(
+      values.where((p) => p.season == BoothSeason.christmas));
 }
 
 /// 배경지 색 조합. [base]가 바탕, [motif]가 주 무늬, [accent]가 보조 띠·점.
 /// [ink]는 흰 종이 위 문구 색(종이 바탕과 4.5:1 이상).
 enum BoothPalette {
+  midnight(
+    label: '밤하늘',
+    base: Color(0xFF16213E),
+    motif: Color(0xFFE8C468),
+    accent: Color(0xFFE0626A),
+    ink: Color(0xFF1C2A50),
+    season: BoothSeason.newYear,
+  ),
+  hong(
+    label: '홍',
+    base: Color(0xFFB3202E),
+    motif: Color(0xFFF2D07A),
+    accent: Color(0xFFFFF1DA),
+    ink: Color(0xFFA11D2A),
+    season: BoothSeason.newYear,
+  ),
+  hanji(
+    label: '한지',
+    base: Color(0xFFF3E4C8),
+    motif: Color(0xFFCB2E3E),
+    accent: Color(0xFFC6922C),
+    ink: Color(0xFFA11D2A),
+    season: BoothSeason.newYear,
+  ),
+  meok(
+    label: '먹',
+    base: Color(0xFF27231F),
+    motif: Color(0xFFF1E5CB),
+    accent: Color(0xFFD6A845),
+    ink: Color(0xFF27231F),
+    season: BoothSeason.newYear,
+  ),
+  gold(
+    label: '금빛',
+    base: Color(0xFFDDB04C),
+    motif: Color(0xFF8A1A24),
+    accent: Color(0xFFFFF5DE),
+    ink: Color(0xFF7A4E0E),
+    season: BoothSeason.newYear,
+  ),
   red(
     label: '레드',
     base: Color(0xFFB4232C),
@@ -67,6 +125,7 @@ enum BoothPalette {
     required this.motif,
     required this.accent,
     required this.ink,
+    this.season = BoothSeason.christmas,
   });
 
   final String label;
@@ -74,6 +133,12 @@ enum BoothPalette {
   final Color motif;
   final Color accent;
   final Color ink;
+  final BoothSeason season;
+
+  static final List<BoothPalette> newYear = List.unmodifiable(
+      values.where((p) => p.season == BoothSeason.newYear));
+  static final List<BoothPalette> christmas = List.unmodifiable(
+      values.where((p) => p.season == BoothSeason.christmas));
 }
 
 /// [area]를 [pattern]으로 채운다. [unit]은 무늬 크기 배율(1이면 1200px 폭 스트립 기준).
@@ -83,6 +148,13 @@ void paintPattern(
   canvas.save();
   canvas.clipRect(area);
   switch (pattern) {
+    case BoothPattern.fireworks ||
+          BoothPattern.sunrise ||
+          BoothPattern.pouch ||
+          BoothPattern.cloud ||
+          BoothPattern.confetti ||
+          BoothPattern.year:
+      paintNewYearPattern(canvas, area, pattern, palette, unit);
     case BoothPattern.nordic:
       _nordic(canvas, area, palette, unit);
     case BoothPattern.dots:

@@ -15,8 +15,8 @@ import 'stickers.dart';
 @immutable
 class StripStyle {
   const StripStyle({
-    this.pattern = BoothPattern.nordic,
-    this.palette = BoothPalette.red,
+    this.pattern = BoothPattern.fireworks,
+    this.palette = BoothPalette.midnight,
     this.format = StripFormat.story,
     this.caption = defaultCaption,
     this.memo = '',
@@ -191,7 +191,7 @@ class StripLayout {
   static const double captionMaxWidth = 820;
 }
 
-const defaultCaption = 'Merry Christmas';
+const defaultCaption = '새해 복 많이 받으세요';
 
 /// 종이 색과 그 위 메모·로고 색. 문구는 [BoothPalette.ink]로 쓴다.
 const paperColor = Color(0xFFFFFDF8);

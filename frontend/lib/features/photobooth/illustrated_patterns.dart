@@ -12,22 +12,22 @@ import 'knit_patterns.dart';
 void paintSnowmanPattern(
     Canvas canvas, Rect area, BoothPalette p, double unit) {
   canvas.drawRect(area, Paint()..color = p.base);
-  _tiled(canvas, area, const Size(300, 260), unit, (c) => _snowmanTile(c, p));
+  paintTiled(canvas, area, const Size(300, 260), unit, (c) => _snowmanTile(c, p));
 }
 
 void paintMonglePattern(Canvas canvas, Rect area, BoothPalette p, double unit) {
   canvas.drawRect(area, Paint()..color = p.base);
-  _tiled(canvas, area, const Size(320, 290), unit, (c) => _mongleTile(c, p));
+  paintTiled(canvas, area, const Size(320, 290), unit, (c) => _mongleTile(c, p));
 }
 
 void paintCrayonPattern(Canvas canvas, Rect area, BoothPalette p, double unit) {
   canvas.drawRect(area, Paint()..color = p.base);
-  _tiled(canvas, area, const Size(360, 340), unit, (c) => _crayonTile(c, p));
+  paintTiled(canvas, area, const Size(360, 340), unit, (c) => _crayonTile(c, p));
 }
 
 /// [paintTile]이 그린 [tile] 크기 그림 하나를 녹화해 [area]를 덮는다(줄마다 반 칸 엇갈림).
 /// 타일 그림은 모두 타일 사각형 안에 있어서 [area]에 걸치는 타일만 그린다.
-void _tiled(Canvas canvas, Rect area, Size tile, double unit,
+void paintTiled(Canvas canvas, Rect area, Size tile, double unit,
     void Function(Canvas canvas) paintTile) {
   final recorder = ui.PictureRecorder();
   paintTile(Canvas(recorder));
