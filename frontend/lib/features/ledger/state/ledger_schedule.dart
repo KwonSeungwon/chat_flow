@@ -31,8 +31,10 @@ DueStatus dueStatus(ItemView item, String month, DateTime today) {
   if (item.paid) return DueStatus.paid;
   final day = item.dueDay;
   if (day == null || !isMonthOf(month, today)) return DueStatus.upcoming;
-  final due = dueDateIn(month, day);
-  final t = DateTime(today.year, today.month, today.day);
+  // 서머타임이 있는 시간대에서도 날수가 어긋나지 않게 UTC 날짜로 센다.
+  final d = dueDateIn(month, day);
+  final due = DateTime.utc(d.year, d.month, d.day);
+  final t = DateTime.utc(today.year, today.month, today.day);
   if (due.isBefore(t)) return DueStatus.overdue;
   return due.difference(t).inDays <= soonDays
       ? DueStatus.soon

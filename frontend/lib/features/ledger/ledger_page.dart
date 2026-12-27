@@ -423,6 +423,8 @@ class _ItemsCard extends StatelessWidget {
             if (i > 0)
               Divider(height: 1, indent: 20, endIndent: 20, color: rule),
             _ItemRow(
+              // 정렬로 줄이 움직여도 배지 상태(도장, 탭 잠금)가 그 항목을 따라간다.
+              key: ValueKey('ledger-item-${items[i].id}'),
               view: view,
               item: items[i],
               status: items[i].isFixed
@@ -438,7 +440,8 @@ class _ItemsCard extends StatelessWidget {
 }
 
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.view, required this.item, this.status});
+  const _ItemRow(
+      {super.key, required this.view, required this.item, this.status});
 
   final MonthView view;
   final ItemView item;

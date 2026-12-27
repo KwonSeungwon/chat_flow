@@ -46,7 +46,7 @@ class LedgerColors {
       _dark(c) ? const Color(0xFF232833) : const Color(0xFFF2F4F7);
 
   static Color muted(BuildContext c) =>
-      _dark(c) ? const Color(0xFF8C95A7) : const Color(0xFF8B94A5);
+      _dark(c) ? const Color(0xFF8C95A7) : AppColors.muted;
 }
 
 /// 장부 화면에만 씌우는 테마. 시트와 대화상자도 이 테마를 물려받는다.

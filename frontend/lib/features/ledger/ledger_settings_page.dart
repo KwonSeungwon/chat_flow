@@ -369,7 +369,8 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
       if (amount != null && amount != item.fixedAmount) 'fixedAmount': amount,
       if (amount == null && item.fixedAmount != null) 'clearFixedAmount': true,
       if (fixed && due != null && due != item.dueDay) 'dueDay': due,
-      if (fixed && due == null && item.dueDay != null) 'clearDueDay': true,
+      // 비우거나 변동비로 바꾸면 납부일을 지운다(다시 고정비로 바꿔도 옛 날이 살아나지 않게).
+      if (due == null && item.dueDay != null) 'clearDueDay': true,
     };
     if (patch.isEmpty) {
       Navigator.of(context).pop();

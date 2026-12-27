@@ -315,6 +315,10 @@ class LedgerServiceTest {
 
         service.patchItem(A, utilities, new ItemPatch(null, null, null, null, null, null, null, null, true));
         assertThat(item(service.month(A, null), "공과금").dueDay()).isNull();
+
+        // 둘 다 보내면 지우기가 이긴다.
+        service.patchItem(A, utilities, new ItemPatch(null, null, null, null, null, null, 20, null, true));
+        assertThat(item(service.month(A, null), "공과금").dueDay()).isNull();
     }
 
     @Test
@@ -361,6 +365,8 @@ class LedgerServiceTest {
                 new ItemPatch(null, null, null, null, 5000L, null, null, null, null)))).isEqualTo(400);
         assertThat(code(() -> service.patchItem(A, other,
                 new ItemPatch(null, null, null, null, null, null, 5, null, null)))).isEqualTo(400);
+        assertThat(code(() -> service.patchItem(A, other,
+                new ItemPatch(null, null, null, null, null, null, null, null, true)))).isEqualTo(400);
     }
 
     @Test

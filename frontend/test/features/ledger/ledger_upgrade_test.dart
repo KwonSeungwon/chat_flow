@@ -217,6 +217,44 @@ void main() {
     });
   });
 
+  testWidgets('a row keeps its badge state when paid moves it down',
+      (tester) async {
+    final api = _api();
+    await _pump(tester, api);
+    Finder badgeOf(int id) => find.descendant(
+        of: find.byKey(ValueKey('ledger-item-$id')),
+        matching: find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_PaidBadge'));
+    final before = tester.state(badgeOf(2));
+
+    // 공과금(지남)을 냈다: 맨 위에서 냄 묶음으로 내려간다.
+    api.monthResult = fakeMonth(
+      partnerJoined: true,
+      partnerName: '지수',
+      items: [
+        for (final i in _items)
+          i.id == 2
+              ? ItemView(
+                  id: 2,
+                  name: i.name,
+                  ownerSeat: i.ownerSeat,
+                  kind: i.kind,
+                  dueDay: i.dueDay,
+                  paid: true,
+                  monthTotal: 132000,
+                  count: 1)
+              : i,
+      ],
+    );
+    ProviderScope.containerOf(tester.element(find.byType(LedgerPage)))
+        .invalidate(ledgerMonthProvider);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(); // 다시 읽은 값으로 한 번 더 그린다.
+    expect(_fixedOrder(tester), ['구독료', '월세·관리비', '인터넷', '공과금·통신비']);
+    expect(identical(tester.state(badgeOf(2)), before), isTrue);
+  });
+
   testWidgets('ratio bar segments are visible', (tester) async {
     await _pump(tester, _api());
     for (final seat in [1, 2]) {
