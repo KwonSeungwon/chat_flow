@@ -347,15 +347,19 @@ class _Hero extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: SizedBox(
               height: 8,
+              width: double.infinity,
               child: sum == 0
                   ? ColoredBox(color: LedgerColors.fill(context))
+                  // stretch가 없으면 자식 없는 ColoredBox 높이가 0이 되어 막대가 안 보인다.
                   : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (var i = 0; i < 2; i++)
                           if (amounts[i] > 0)
                             Expanded(
                               flex: (amounts[i] * 1000 ~/ sum).clamp(1, 1000),
                               child: ColoredBox(
+                                  key: ValueKey('ledger-ratio-${seats[i]}'),
                                   color: LedgerColors.seat(context, seats[i])),
                             ),
                       ],
@@ -458,7 +462,7 @@ class _ItemRow extends StatelessWidget {
         sub = '지난달 ${won(item.lastMonthAmount!)}';
       }
       if (item.dueDay != null) {
-        sub = sub == null ? '매달 ${item.dueDay}일' : '$sub, 매달 ${item.dueDay}일';
+        sub = sub == null ? '매달 ${item.dueDay}일' : '매달 ${item.dueDay}일, $sub';
       }
     }
 
@@ -502,8 +506,10 @@ class _ItemRow extends StatelessWidget {
                     const SizedBox(height: 4),
                     Row(
                       children: [
+                        // 이름은 짧게 묶고 나머지 폭을 금액·납부일에 준다.
                         if (item.ownerSeat != null)
-                          Flexible(
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 96),
                             child: SeatTag(
                                 seat: item.ownerSeat,
                                 name: view.memberName(item.ownerSeat!)),
@@ -511,7 +517,7 @@ class _ItemRow extends StatelessWidget {
                         if (item.ownerSeat != null && sub != null)
                           const SizedBox(width: 8),
                         if (sub != null)
-                          Flexible(
+                          Expanded(
                             child: Text(sub,
                                 overflow: TextOverflow.ellipsis,
                                 style: metaStyle),

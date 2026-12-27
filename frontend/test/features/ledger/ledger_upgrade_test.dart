@@ -217,6 +217,15 @@ void main() {
     });
   });
 
+  testWidgets('ratio bar segments are visible', (tester) async {
+    await _pump(tester, _api());
+    for (final seat in [1, 2]) {
+      final size = tester.getSize(find.byKey(ValueKey('ledger-ratio-$seat')));
+      expect(size.height, 8);
+      expect(size.width, greaterThan(0));
+    }
+  });
+
   group('calendar', () {
     testWidgets('shows day totals and due days, paid and unpaid apart',
         (tester) async {
