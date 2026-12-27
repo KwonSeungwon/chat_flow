@@ -175,7 +175,7 @@ class LedgerServiceTest {
         long groceries = item(view, "장보기").id();
         service.addEntry(A, new EntryInput(groceries, 45_000L, TODAY, null, null));
 
-        service.patchItem(A, groceries, new ItemPatch(null, 1, null, null, null, null, null, null));
+        service.patchItem(A, groceries, new ItemPatch(null, 1, null, null, null, null, null, null, null));
 
         MonthView after = service.month(A, null);
         assertThat(after.covers()).containsExactly(new CoverView(1, 2, 45_000L));
@@ -237,7 +237,7 @@ class LedgerServiceTest {
         MonthView view = createDefault();
         long groceries = item(view, "장보기").id();
         service.addEntry(A, new EntryInput(groceries, 40_000L, LocalDate.of(2026, 11, 3), null, null));
-        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true));
+        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true, null));
 
         MonthView dec = service.month(A, null);
         assertThat(dec.items()).extracting(ItemView::name).doesNotContain("장보기");
@@ -286,7 +286,7 @@ class LedgerServiceTest {
                 new EntryInput(otherItem, 1L, TODAY, null, null)))).isEqualTo(404);
         assertThat(code(() -> service.addEntry(A, new EntryInput(otherItem, 1L, TODAY, null, null)))).isEqualTo(404);
         assertThat(code(() -> service.patchItem(C, item(mine, "장보기").id(),
-                new ItemPatch("x", null, null, null, null, null, null, null)))).isEqualTo(404);
+                new ItemPatch("x", null, null, null, null, null, null, null, null)))).isEqualTo(404);
         assertThat(entryRepository.findById(e.id())).get().extracting("amount").isEqualTo(30_000L);
     }
 
@@ -296,13 +296,25 @@ class LedgerServiceTest {
         long groceries = item(view, "장보기").id();
         service.addEntry(A, new EntryInput(groceries, 40_000L, LocalDate.of(2026, 11, 3), null, null));
 
-        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true));
+        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true, null));
 
         assertThat(service.month(A, null).items()).extracting(ItemView::name).doesNotContain("장보기");
         MonthView nov = service.month(A, "2026-11");
         assertThat(item(nov, "장보기").archived()).isTrue();
         assertThat(total(nov, 1)).isEqualTo(40_000L);
         assertThat(service.entries(A, "2026-11", null)).hasSize(1);
+    }
+
+    @Test
+    void dueDayCanBeSetAndCleared() {
+        MonthView view = createDefault();
+        long utilities = item(view, "공과금").id();
+
+        service.patchItem(A, utilities, new ItemPatch(null, null, null, null, null, null, 15, null, null));
+        assertThat(item(service.month(A, null), "공과금").dueDay()).isEqualTo(15);
+
+        service.patchItem(A, utilities, new ItemPatch(null, null, null, null, null, null, null, null, true));
+        assertThat(item(service.month(A, null), "공과금").dueDay()).isNull();
     }
 
     @Test
@@ -329,7 +341,7 @@ class LedgerServiceTest {
         MonthView view = createDefault();
         long groceries = item(view, "장보기").id();
         EntryView e = service.addEntry(A, new EntryInput(item(view, "공과금").id(), 1000L, TODAY, null, null));
-        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true));
+        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true, null));
 
         assertThat(code(() -> service.addEntry(A, new EntryInput(groceries, 1000L, TODAY, null, null))))
                 .isEqualTo(400);
@@ -344,11 +356,11 @@ class LedgerServiceTest {
         long other = item(view, "기타").id();
 
         assertThat(code(() -> service.patchItem(A, other,
-                new ItemPatch(null, null, null, "FIXED", null, null, null, null)))).isEqualTo(400);
+                new ItemPatch(null, null, null, "FIXED", null, null, null, null, null)))).isEqualTo(400);
         assertThat(code(() -> service.patchItem(A, other,
-                new ItemPatch(null, null, null, null, 5000L, null, null, null)))).isEqualTo(400);
+                new ItemPatch(null, null, null, null, 5000L, null, null, null, null)))).isEqualTo(400);
         assertThat(code(() -> service.patchItem(A, other,
-                new ItemPatch(null, null, null, null, null, null, 5, null)))).isEqualTo(400);
+                new ItemPatch(null, null, null, null, null, null, 5, null, null)))).isEqualTo(400);
     }
 
     @Test
@@ -369,9 +381,9 @@ class LedgerServiceTest {
         long other = item(view, "기타").id();
 
         assertThat(code(() -> service.patchItem(A, other,
-                new ItemPatch(null, null, null, null, null, null, null, true)))).isEqualTo(400);
+                new ItemPatch(null, null, null, null, null, null, null, true, null)))).isEqualTo(400);
         assertThat(code(() -> service.patchItem(A, other,
-                new ItemPatch(null, 1, null, null, null, null, null, null)))).isEqualTo(400);
+                new ItemPatch(null, 1, null, null, null, null, null, null, null)))).isEqualTo(400);
     }
 
     @Test
@@ -392,7 +404,7 @@ class LedgerServiceTest {
     void itemsIncludesArchivedForSettings() {
         MonthView view = createDefault();
         long groceries = item(view, "장보기").id();
-        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true));
+        service.patchItem(A, groceries, new ItemPatch(null, null, null, null, null, null, null, true, null));
 
         List<ItemView> all = service.items(A);
 

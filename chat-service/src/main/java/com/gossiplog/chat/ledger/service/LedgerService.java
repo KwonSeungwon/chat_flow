@@ -237,7 +237,8 @@ public class LedgerService {
         }
         boolean ownerChange = p.ownerSeat() != null || Boolean.TRUE.equals(p.clearOwner());
         boolean shapeChange = p.kind() != null || p.fixedAmount() != null
-                || Boolean.TRUE.equals(p.clearFixedAmount()) || p.dueDay() != null;
+                || Boolean.TRUE.equals(p.clearFixedAmount()) || p.dueDay() != null
+                || Boolean.TRUE.equals(p.clearDueDay());
         if (item.isOther() && (Boolean.TRUE.equals(p.archived()) || ownerChange || shapeChange)) {
             throw LedgerException.validation("기타 항목은 이름만 바꿀 수 있다");
         }
@@ -257,7 +258,9 @@ public class LedgerService {
         } else if (p.fixedAmount() != null) {
             item.setFixedAmount(validAmount(p.fixedAmount()));
         }
-        if (p.dueDay() != null) {
+        if (Boolean.TRUE.equals(p.clearDueDay())) {
+            item.setDueDay(null);
+        } else if (p.dueDay() != null) {
             item.setDueDay(validDueDay(p.dueDay()));
         }
         if (p.archived() != null) {
