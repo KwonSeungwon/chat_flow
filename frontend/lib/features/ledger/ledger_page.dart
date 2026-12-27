@@ -42,9 +42,10 @@ class LedgerPage extends ConsumerWidget {
             message: e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.',
             onRetry: () => ref.invalidate(ledgerMonthProvider),
           ),
-          data: (v) => LedgerWidth(
-            child: v == null ? const LedgerStartView() : _Home(view: v),
-          ),
+          // 시작 화면은 넓은 화면에서 두 단으로 펼치려고 폭을 스스로 정한다.
+          data: (v) => v == null
+              ? const LedgerStartView()
+              : LedgerWidth(child: _Home(view: v)),
         ),
         bottomNavigationBar: view == null
             ? null
