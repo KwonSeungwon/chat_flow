@@ -109,6 +109,9 @@ class ItemView {
   final int count;
   final int? lastMonthAmount;
 
+  /// 지난달 이 항목 기록 합(없으면 0).
+  final int prevMonthTotal;
+
   const ItemView({
     required this.id,
     required this.name,
@@ -122,6 +125,7 @@ class ItemView {
     this.monthTotal = 0,
     this.count = 0,
     this.lastMonthAmount,
+    this.prevMonthTotal = 0,
   });
 
   bool get isFixed => kind == LedgerItemKind.fixed;
@@ -139,6 +143,7 @@ class ItemView {
         monthTotal: _int(j['monthTotal']) ?? 0,
         count: _int(j['count']) ?? 0,
         lastMonthAmount: _int(j['lastMonthAmount']),
+        prevMonthTotal: _int(j['prevMonthTotal']) ?? 0,
       );
 }
 
@@ -176,6 +181,9 @@ class MonthView {
   final List<ItemView> items;
   final List<CoverView> covers;
 
+  /// 지난달 장부 전체 합. 사람별 비교 값은 없다.
+  final int prevTotal;
+
   const MonthView({
     required this.month,
     required this.mySeat,
@@ -184,6 +192,7 @@ class MonthView {
     required this.totals,
     required this.items,
     required this.covers,
+    this.prevTotal = 0,
   });
 
   int get partnerSeat => mySeat == 1 ? 2 : 1;
@@ -196,6 +205,9 @@ class MonthView {
   }
 
   bool partnerJoined() => members.any((m) => m.seat == partnerSeat && m.joined);
+
+  /// 이번 달 장부 전체 합(두 사람이 낸 금액 합).
+  int get total => totals.fold(0, (sum, t) => sum + t.amount);
 
   int totalFor(int seat) {
     for (final t in totals) {
@@ -217,6 +229,7 @@ class MonthView {
         totals: _list(j['totals'], SeatTotal.fromJson),
         items: _list(j['items'], ItemView.fromJson),
         covers: _list(j['covers'], CoverView.fromJson),
+        prevTotal: _int(j['prevTotal']) ?? 0,
       );
 }
 
