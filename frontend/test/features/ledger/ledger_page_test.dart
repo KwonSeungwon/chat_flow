@@ -75,6 +75,9 @@ void main() {
     expect(find.text('냄 ✓'), findsOneWidget);
     expect(find.text('아직'), findsOneWidget);
     expect(find.text('6건'), findsOneWidget);
+    // 카드로 나눠 길어져서 아래로 내려 본다.
+    await tester.scrollUntilVisible(find.text('대신 낸 돈'), 200,
+        scrollable: find.byType(Scrollable).first);
     expect(find.text('대신 낸 돈'), findsOneWidget);
     expect(find.text('민호가 지수 몫 45,000원 냄'), findsOneWidget);
     expect(find.text('+ 기록'), findsOneWidget);

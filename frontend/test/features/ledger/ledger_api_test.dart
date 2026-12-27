@@ -65,6 +65,7 @@ final monthJson = {
       'monthTotal': 0,
       'count': 0,
       'lastMonthAmount': 650000,
+      'prevMonthTotal': 650000,
     },
     {
       'id': 9,
@@ -83,6 +84,7 @@ final monthJson = {
   'covers': [
     {'payerSeat': 1, 'ownerSeat': 2, 'amount': 45000},
   ],
+  'prevTotal': 798000,
 };
 
 void main() {
@@ -119,6 +121,10 @@ void main() {
     expect(other.kind, LedgerItemKind.variable);
     expect(other.count, 2);
     expect(view.covers.single.amount, 45000);
+    expect(view.prevTotal, 798000);
+    expect(rent.prevMonthTotal, 650000);
+    // 필드가 없으면 0으로 읽는다.
+    expect(other.prevMonthTotal, 0);
   });
 
   test('month without a book returns null', () async {

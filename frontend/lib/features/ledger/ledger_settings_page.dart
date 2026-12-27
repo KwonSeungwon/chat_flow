@@ -15,23 +15,39 @@ class LedgerSettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(ledgerMonthProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('장부 설정')),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(
-          child:
-              Text(e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.'),
+    return LedgerTheme(
+      child: Scaffold(
+        appBar: AppBar(title: const Text('장부 설정')),
+        body: async.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(
+            child:
+                Text(e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.'),
+          ),
+          data: (view) => view == null
+              ? const Center(child: Text('들어가 있는 장부가 없다.'))
+              : LedgerWidth(child: _Settings(view: view)),
         ),
-        data: (view) => view == null
-            ? const Center(child: Text('들어가 있는 장부가 없다.'))
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: _Settings(view: view),
-                ),
-              ),
       ),
+    );
+  }
+}
+
+/// 카드 머리 제목.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
+      child: Text(text,
+          style: TextStyle(
+              color: LedgerColors.ink(context),
+              fontSize: 16,
+              fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -82,133 +98,176 @@ class _Settings extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final muted = LedgerColors.muted(context);
+    final ink = LedgerColors.ink(context);
     final scheme = Theme.of(context).colorScheme;
-    final heading =
-        TextStyle(color: muted, fontSize: 13, fontWeight: FontWeight.w700);
     final rule = LedgerColors.rule(context);
+    final itemsAsync = ref.watch(ledgerItemsProvider);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
       children: [
-        Text('초대 코드', style: heading),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: SelectableText(
-                view.inviteCode,
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 4,
-                  fontFeatures: ledgerFigures,
-                  color: scheme.onSurface,
-                ),
+        LedgerCard(
+          padding: const EdgeInsets.fromLTRB(20, 0, 8, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(right: 12),
+                child: _SectionTitle('초대 코드'),
               ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.copy_rounded),
-              tooltip: '초대 코드 복사',
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: view.inviteCode));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('초대 코드를 복사했다')));
-                }
-              },
-            ),
-          ],
-        ),
-        Text('상대가 공동 장부 시작 화면에서 이 코드를 넣으면 합류한다.',
-            style: TextStyle(color: muted, fontSize: 13, height: 1.4)),
-        const SizedBox(height: 24),
-        Text('구성원', style: heading),
-        const SizedBox(height: 4),
-        for (final m in view.members)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SeatTag(
-                    seat: m.seat,
-                    name: m.name,
-                    suffix: m.seat == view.mySeat ? '(나)' : null,
-                  ),
-                ),
-                Text(m.joined ? '합류함' : '합류 전',
-                    style: TextStyle(color: muted, fontSize: 13)),
-              ],
-            ),
-          ),
-        const SizedBox(height: 20),
-        Text('항목', style: heading),
-        // 이전 목록도 없이 실패했을 때만 알린다(다시 시도 중에는 숨긴다).
-        if (ref.watch(ledgerItemsProvider)
-            case AsyncValue(hasError: true, hasValue: false, isLoading: false))
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('보관한 항목을 불러오지 못했다. 이번 달 항목만 보인다.',
-                      style: TextStyle(color: scheme.error, fontSize: 13)),
-                ),
-                TextButton(
-                  onPressed: () => ref.invalidate(ledgerItemsProvider),
-                  child: const Text('다시 시도'),
-                ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 4),
-        Divider(color: rule, height: 1),
-        for (final item
-            in ref.watch(ledgerItemsProvider).valueOrNull ?? view.items) ...[
-          InkWell(
-            onTap: () => showItemDialog(context, view: view, item: item),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
+              Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: SelectableText(
+                      view.inviteCode,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 4,
+                        fontFeatures: ledgerFigures,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded),
+                    tooltip: '초대 코드 복사',
+                    onPressed: () async {
+                      await Clipboard.setData(
+                          ClipboardData(text: view.inviteCode));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('초대 코드를 복사했다')));
+                      }
+                    },
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text('상대가 공동 장부 시작 화면에서 이 코드를 넣으면 합류한다.',
+                    style: TextStyle(color: muted, fontSize: 13, height: 1.4)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        LedgerCard(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _SectionTitle('구성원'),
+              for (final m in view.members)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SeatTag(
+                          seat: m.seat,
+                          name: m.name,
+                          suffix: m.seat == view.mySeat ? '(나)' : null,
+                        ),
+                      ),
+                      Text(m.joined ? '합류함' : '합류 전',
+                          style: TextStyle(color: muted, fontSize: 13)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        LedgerCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: _SectionTitle('항목'),
+              ),
+              // 이전 목록도 없이 실패했을 때만 알린다(다시 시도 중에는 숨긴다).
+              if (itemsAsync
+                  case AsyncValue(
+                    hasError: true,
+                    hasValue: false,
+                    isLoading: false
+                  ))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text('보관한 항목을 불러오지 못했다. 이번 달 항목만 보인다.',
+                            style:
+                                TextStyle(color: scheme.error, fontSize: 13)),
+                      ),
+                      TextButton(
+                        onPressed: () => ref.invalidate(ledgerItemsProvider),
+                        child: const Text('다시 시도'),
+                      ),
+                    ],
+                  ),
+                ),
+              for (final (i, item)
+                  in (itemsAsync.valueOrNull ?? view.items).indexed) ...[
+                if (i > 0)
+                  Divider(height: 1, indent: 20, endIndent: 20, color: rule),
+                InkWell(
+                  onTap: () => showItemDialog(context, view: view, item: item),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 13),
+                    child: Row(
                       children: [
-                        Text(item.name,
-                            style: const TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 2),
-                        Text(_describe(item),
-                            style: TextStyle(color: muted, fontSize: 13)),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item.name,
+                                  style: TextStyle(
+                                      color: item.archived ? muted : ink,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 2),
+                              Text(_describe(item),
+                                  style: TextStyle(
+                                      color: muted,
+                                      fontSize: 13,
+                                      fontFeatures: ledgerFigures)),
+                            ],
+                          ),
+                        ),
+                        if (item.ownerSeat != null)
+                          SeatTag(
+                              seat: item.ownerSeat,
+                              name: view.memberName(item.ownerSeat!)),
                       ],
                     ),
                   ),
-                  if (item.ownerSeat != null)
-                    SeatTag(
-                        seat: item.ownerSeat,
-                        name: view.memberName(item.ownerSeat!)),
-                ],
+                ),
+              ],
+              Divider(height: 1, color: rule),
+              TextButton.icon(
+                onPressed: () => showItemDialog(context, view: view),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  foregroundColor: LedgerColors.accent(context),
+                ),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('항목 추가'),
               ),
-            ),
-          ),
-          Divider(color: rule, height: 1),
-        ],
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () => showItemDialog(context, view: view),
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('항목 추가'),
+            ],
           ),
         ),
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
         OutlinedButton(
           onPressed: () => _leave(context, ref),
           style: OutlinedButton.styleFrom(
             foregroundColor: scheme.error,
             side: BorderSide(color: scheme.error.withAlpha(140)),
-            minimumSize: const Size.fromHeight(48),
+            minimumSize: const Size.fromHeight(50),
           ),
           child: const Text('장부 나가기'),
         ),
@@ -222,7 +281,8 @@ class _Settings extends ConsumerWidget {
     if (!item.isFixed) return '변동비, 쓸 때마다 적기';
     final amount =
         item.fixedAmount == null ? '금액은 그때그때' : won(item.fixedAmount!);
-    return '고정비, $amount';
+    final due = item.dueDay == null ? '' : ', 매달 ${item.dueDay}일';
+    return '고정비, $amount$due';
   }
 }
 
@@ -249,6 +309,8 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
   late final _name = TextEditingController(text: widget.item?.name ?? '');
   late final _amount =
       TextEditingController(text: widget.item?.fixedAmount?.toString() ?? '');
+  late final _due =
+      TextEditingController(text: widget.item?.dueDay?.toString() ?? '');
   late LedgerItemKind _kind = widget.item?.kind ?? LedgerItemKind.variable;
   late int _owner = widget.item?.ownerSeat ?? widget.view.mySeat;
   bool _busy = false;
@@ -260,6 +322,7 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
   void dispose() {
     _name.dispose();
     _amount.dispose();
+    _due.dispose();
     super.dispose();
   }
 
@@ -286,12 +349,17 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
 
   Future<void> _save() {
     final name = _name.text.trim();
-    final amount =
-        _kind == LedgerItemKind.fixed ? int.tryParse(_amount.text) : null;
+    final fixed = _kind == LedgerItemKind.fixed;
+    final amount = fixed ? int.tryParse(_amount.text) : null;
+    final due = fixed ? int.tryParse(_due.text) : null;
     final item = widget.item;
     if (item == null) {
       return _run((api) => api.addItem(ItemInput(
-          name: name, ownerSeat: _owner, kind: _kind, fixedAmount: amount)));
+          name: name,
+          ownerSeat: _owner,
+          kind: _kind,
+          fixedAmount: amount,
+          dueDay: due)));
     }
     // 바뀐 필드만 보낸다. null은 서버에서 "그대로"로 읽는다.
     final patch = <String, dynamic>{
@@ -300,6 +368,9 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
       if (!_isOther && _owner != item.ownerSeat) 'ownerSeat': _owner,
       if (amount != null && amount != item.fixedAmount) 'fixedAmount': amount,
       if (amount == null && item.fixedAmount != null) 'clearFixedAmount': true,
+      if (fixed && due != null && due != item.dueDay) 'dueDay': due,
+      // 비우거나 변동비로 바꾸면 납부일을 지운다(다시 고정비로 바꿔도 옛 날이 살아나지 않게).
+      if (due == null && item.dueDay != null) 'clearDueDay': true,
     };
     if (patch.isEmpty) {
       Navigator.of(context).pop();
@@ -312,11 +383,15 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
   Widget build(BuildContext context) {
     final names = {for (final m in widget.view.members) m.seat: m.name};
     // 고정 금액은 비워 두거나 1원 이상이어야 한다.
+    // 납부일은 비워 두거나 1~31일이다.
     final fixedAmount = int.tryParse(_amount.text);
+    final dueDay = int.tryParse(_due.text);
     final valid = _name.text.trim().isNotEmpty &&
         (_kind != LedgerItemKind.fixed ||
-            _amount.text.isEmpty ||
-            (fixedAmount != null && fixedAmount > 0));
+            ((_amount.text.isEmpty ||
+                    (fixedAmount != null && fixedAmount > 0)) &&
+                (_due.text.isEmpty ||
+                    (dueDay != null && dueDay >= 1 && dueDay <= 31))));
     return AlertDialog(
       title: Text(widget.item == null ? '항목 추가' : '항목 고치기'),
       content: SingleChildScrollView(
@@ -359,6 +434,24 @@ class _ItemDialogState extends ConsumerState<_ItemDialog> {
                     labelText: '고정 금액 (선택)',
                     helperText: '적어 두면 첫 화면에서 한 번 눌러 냄 처리한다',
                     suffixText: '원',
+                  ),
+                ),
+              if (_kind == LedgerItemKind.fixed)
+                TextField(
+                  key: const ValueKey('ledger-due-day'),
+                  controller: _due,
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(2),
+                  ],
+                  style: const TextStyle(fontSize: 16),
+                  decoration: const InputDecoration(
+                    labelText: '납부일 (선택)',
+                    helperText: '매달 이 날 기준으로 순서와 지남·곧을 보여 준다',
+                    prefixText: '매달 ',
+                    suffixText: '일',
                   ),
                 ),
             ],

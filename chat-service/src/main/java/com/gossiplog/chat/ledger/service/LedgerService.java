@@ -165,7 +165,7 @@ public class LedgerService {
                     boolean paid = i.getKind() == LedgerItemKind.FIXED && !es.isEmpty();
                     return new ItemView(i.getId(), i.getName(), i.getOwnerSeat(), i.getKind().name(),
                             i.getFixedAmount(), i.getDueDay(), i.isOther(), i.isArchived(), paid, sum, es.size(),
-                            lastMonth.get(i.getId()));
+                            lastMonth.get(i.getId()), lastMonth.getOrDefault(i.getId(), 0L));
                 })
                 .toList();
 
@@ -186,7 +186,9 @@ public class LedgerService {
                 .map(m -> new MemberView(m.getSeat(), m.getDisplayName(), m.getUserId() != null))
                 .toList();
 
-        return new MonthView(ym.toString(), me.getSeat(), book.getInviteCode(), members, totals, itemViews, covers);
+        long prevTotal = lastMonth.values().stream().mapToLong(Long::longValue).sum();
+        return new MonthView(ym.toString(), me.getSeat(), book.getInviteCode(), members, totals, itemViews, covers,
+                prevTotal);
     }
 
     @Transactional(readOnly = true)
@@ -208,7 +210,7 @@ public class LedgerService {
     public List<ItemView> items(String userId) {
         return itemRepository.findByBookIdOrderBySortOrderAscIdAsc(member(userId).getBookId()).stream()
                 .map(i -> new ItemView(i.getId(), i.getName(), i.getOwnerSeat(), i.getKind().name(),
-                        i.getFixedAmount(), i.getDueDay(), i.isOther(), i.isArchived(), false, 0, 0, null))
+                        i.getFixedAmount(), i.getDueDay(), i.isOther(), i.isArchived(), false, 0, 0, null, 0))
                 .toList();
     }
 
@@ -224,7 +226,7 @@ public class LedgerService {
         LedgerItem item = itemRepository.save(new LedgerItem(null, bookId, in.name().trim(), in.ownerSeat(),
                 LedgerItemKind.valueOf(in.kind()), in.fixedAmount(), in.dueDay(), order, false, false));
         return new ItemView(item.getId(), item.getName(), item.getOwnerSeat(), item.getKind().name(),
-                item.getFixedAmount(), item.getDueDay(), false, false, false, 0, 0, null);
+                item.getFixedAmount(), item.getDueDay(), false, false, false, 0, 0, null, 0);
     }
 
     @Transactional
@@ -235,7 +237,8 @@ public class LedgerService {
         }
         boolean ownerChange = p.ownerSeat() != null || Boolean.TRUE.equals(p.clearOwner());
         boolean shapeChange = p.kind() != null || p.fixedAmount() != null
-                || Boolean.TRUE.equals(p.clearFixedAmount()) || p.dueDay() != null;
+                || Boolean.TRUE.equals(p.clearFixedAmount()) || p.dueDay() != null
+                || Boolean.TRUE.equals(p.clearDueDay());
         if (item.isOther() && (Boolean.TRUE.equals(p.archived()) || ownerChange || shapeChange)) {
             throw LedgerException.validation("기타 항목은 이름만 바꿀 수 있다");
         }
@@ -255,7 +258,9 @@ public class LedgerService {
         } else if (p.fixedAmount() != null) {
             item.setFixedAmount(validAmount(p.fixedAmount()));
         }
-        if (p.dueDay() != null) {
+        if (Boolean.TRUE.equals(p.clearDueDay())) {
+            item.setDueDay(null);
+        } else if (p.dueDay() != null) {
             item.setDueDay(validDueDay(p.dueDay()));
         }
         if (p.archived() != null) {

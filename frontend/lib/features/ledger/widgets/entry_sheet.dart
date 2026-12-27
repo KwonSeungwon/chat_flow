@@ -9,29 +9,39 @@ import 'ledger_style.dart';
 const _maxAmount = 100000000;
 
 /// 기록 입력 시트. 금액(화면 키패드) → 항목 칩 → 저장. [edit]이 있으면 그 기록을 고친다.
+/// [presetDate]를 주면 그 날짜로 시작한다(달력에서 날짜를 골랐을 때).
 Future<void> showEntrySheet(
   BuildContext context, {
   required MonthView view,
   EntryView? edit,
   int? presetItemId,
+  DateTime? presetDate,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) =>
-        EntrySheet(view: view, edit: edit, presetItemId: presetItemId),
+    builder: (_) => EntrySheet(
+        view: view,
+        edit: edit,
+        presetItemId: presetItemId,
+        presetDate: presetDate),
   );
 }
 
 class EntrySheet extends ConsumerStatefulWidget {
   const EntrySheet(
-      {super.key, required this.view, this.edit, this.presetItemId});
+      {super.key,
+      required this.view,
+      this.edit,
+      this.presetItemId,
+      this.presetDate});
 
   final MonthView view;
   final EntryView? edit;
   final int? presetItemId;
+  final DateTime? presetDate;
 
   @override
   ConsumerState<EntrySheet> createState() => _EntrySheetState();
@@ -89,10 +99,12 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
       _payerTouched = true;
       _memo.text = edit.memo ?? '';
     } else {
-      _date = _today;
+      final preset = widget.presetDate;
+      _date = preset == null || preset.isAfter(_today) ? _today : preset;
       // 보관한 항목은 칩에 없으니 미리 고르지 않는다.
-      final preset = _item(widget.presetItemId);
-      _itemId = preset == null || preset.archived ? null : preset.id;
+      final presetItem = _item(widget.presetItemId);
+      _itemId =
+          presetItem == null || presetItem.archived ? null : presetItem.id;
       _payer = _defaultPayer(_itemId);
     }
   }
@@ -209,167 +221,192 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
     final names = {
       for (final m in widget.view.members) m.seat: m.name,
     };
+    // 키가 작은 폰(390×664 등)에서도 저장 버튼이 첫 화면에 보이게 줄인다.
+    final compact = MediaQuery.sizeOf(context).height < 720;
 
     return Padding(
       // iOS Safari·Android 키보드가 올라오면 그만큼 시트를 밀어 올린다.
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
-              spacing: 8,
-              children: [
-                ChoiceChip(
-                  label: const Text('오늘'),
-                  selected: isToday,
-                  onSelected: (_) => setState(() => _date = _today),
-                ),
-                ChoiceChip(
-                  label: const Text('어제'),
-                  selected: isYesterday,
-                  onSelected: (_) => setState(() => _date = yesterday),
-                ),
-                ChoiceChip(
-                  avatar: const Icon(Icons.calendar_today_outlined, size: 16),
-                  label: Text(isToday || isYesterday
-                      ? '날짜 선택'
-                      : '${_date.month}월 ${_date.day}일'),
-                  selected: !isToday && !isYesterday,
-                  onSelected: (_) => _pickDate(),
-                ),
-              ],
+      // 저장 버튼은 스크롤 밖 아래에 고정한다. 키 작은 폰이나 항목이 많아도 보인다.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('오늘'),
+                        selected: isToday,
+                        onSelected: (_) => setState(() => _date = _today),
+                      ),
+                      ChoiceChip(
+                        label: const Text('어제'),
+                        selected: isYesterday,
+                        onSelected: (_) => setState(() => _date = yesterday),
+                      ),
+                      ChoiceChip(
+                        avatar:
+                            const Icon(Icons.calendar_today_outlined, size: 16),
+                        label: Text(isToday || isYesterday
+                            ? '날짜 선택'
+                            : '${_date.month}월 ${_date.day}일'),
+                        selected: !isToday && !isYesterday,
+                        onSelected: (_) => _pickDate(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            groupDigits(_amount),
+                            key: const ValueKey('ledger-amount'),
+                            style: TextStyle(
+                              fontSize: 44,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1,
+                              fontFeatures: ledgerFigures,
+                              color: _amount == 0 ? muted : scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text('원',
+                          style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w600,
+                              color: muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final item in _chips)
+                        ChoiceChip(
+                          avatar: item.ownerSeat == null
+                              ? null
+                              : CircleAvatar(
+                                  radius: 4,
+                                  backgroundColor: LedgerColors.seat(
+                                      context, item.ownerSeat),
+                                ),
+                          label: Text(item.name),
+                          selected: _itemId == item.id,
+                          onSelected: (_) => _pickItem(item.id),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text('낸 사람',
+                          style: TextStyle(color: muted, fontSize: 14)),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: SeatToggle(
+                          names: names,
+                          value: _payer,
+                          onChanged: (s) => setState(() {
+                            _payer = s;
+                            _payerTouched = true;
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _memo,
+                    maxLength: 200,
+                    textInputAction: TextInputAction.done,
+                    // iOS Safari는 16px 미만 입력란에 초점이 가면 화면을 확대한다.
+                    style: const TextStyle(fontSize: 16),
+                    decoration: const InputDecoration(
+                      hintText: '메모 (선택)',
+                      counterText: '',
+                      isDense: true,
+                    ),
+                  ),
+                  SizedBox(height: compact ? 8 : 12),
+                  _Keypad(onKey: _press, keyHeight: compact ? 44 : 50),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      groupDigits(_amount),
-                      key: const ValueKey('ledger-amount'),
-                      style: TextStyle(
-                        fontSize: 44,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -1,
-                        fontFeatures: ledgerFigures,
-                        color: _amount == 0 ? muted : scheme.onSurface,
+                if (_error != null || _savedNote != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _error ?? _savedNote!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _error != null ? scheme.error : muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (widget.edit == null) ...[
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed:
+                              _canSave ? () => _save(another: true) : null,
+                          style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(52)),
+                          child: const Text('저장하고 하나 더'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: FilledButton(
+                        onPressed:
+                            _canSave ? () => _save(another: false) : null,
+                        style: FilledButton.styleFrom(
+                            minimumSize: const Size.fromHeight(52)),
+                        child: const Text('저장'),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text('원',
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: muted)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final item in _chips)
-                  ChoiceChip(
-                    avatar: item.ownerSeat == null
-                        ? null
-                        : CircleAvatar(
-                            radius: 4,
-                            backgroundColor:
-                                LedgerColors.seat(context, item.ownerSeat),
-                          ),
-                    label: Text(item.name),
-                    selected: _itemId == item.id,
-                    onSelected: (_) => _pickItem(item.id),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Text('낸 사람', style: TextStyle(color: muted, fontSize: 14)),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: SeatToggle(
-                    names: names,
-                    value: _payer,
-                    onChanged: (s) => setState(() {
-                      _payer = s;
-                      _payerTouched = true;
-                    }),
-                  ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _memo,
-              maxLength: 200,
-              textInputAction: TextInputAction.done,
-              // iOS Safari는 16px 미만 입력란에 초점이 가면 화면을 확대한다.
-              style: const TextStyle(fontSize: 16),
-              decoration: const InputDecoration(
-                hintText: '메모 (선택)',
-                counterText: '',
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _Keypad(onKey: _press),
-            if (_error != null || _savedNote != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error ?? _savedNote!,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: _error != null ? scheme.error : muted,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                if (widget.edit == null) ...[
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _canSave ? () => _save(another: true) : null,
-                      style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(50)),
-                      child: const Text('저장하고 하나 더'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _canSave ? () => _save(another: false) : null,
-                    style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(50)),
-                    child: const Text('저장'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class _Keypad extends StatelessWidget {
-  const _Keypad({required this.onKey});
+  const _Keypad({required this.onKey, required this.keyHeight});
 
   final ValueChanged<String> onKey;
+  final double keyHeight;
 
   static const _rows = [
     ['1', '2', '3'],
@@ -393,14 +430,14 @@ class _Keypad extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
                       child: Material(
-                        color: scheme.surfaceContainerHighest.withAlpha(140),
-                        borderRadius: BorderRadius.circular(12),
+                        color: LedgerColors.fill(context),
+                        borderRadius: BorderRadius.circular(14),
                         child: InkWell(
                           key: ValueKey('ledger-key-$k'),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           onTap: () => onKey(k),
                           child: SizedBox(
-                            height: 50,
+                            height: keyHeight,
                             child: Center(
                               child: k == 'back'
                                   ? Icon(Icons.backspace_outlined,

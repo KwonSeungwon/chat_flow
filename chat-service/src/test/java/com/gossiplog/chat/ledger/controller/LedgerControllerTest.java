@@ -73,8 +73,8 @@ class LedgerControllerTest {
         return new MonthView("2026-12", 1, "ABCD2345",
                 List.of(new MemberView(1, "지수", true), new MemberView(2, "상대", false)),
                 List.of(new SeatTotal(1, 850_000), new SeatTotal(2, 0)),
-                List.of(new ItemView(10, "월세", 1, "FIXED", 850_000L, 25, false, false, true, 850_000, 1, null)),
-                List.of(new CoverView(2, 1, 45_000)));
+                List.of(new ItemView(10, "월세", 1, "FIXED", 850_000L, 25, false, false, true, 850_000, 1, null, 0)),
+                List.of(new CoverView(2, 1, 45_000)), 798_000);
     }
 
     @Test
@@ -97,6 +97,8 @@ class LedgerControllerTest {
                 .andExpect(jsonPath("$.data.members[1].joined").value(false))
                 .andExpect(jsonPath("$.data.items[0].paid").value(true))
                 .andExpect(jsonPath("$.data.items[0].lastMonthAmount").isEmpty())
+                .andExpect(jsonPath("$.data.items[0].prevMonthTotal").value(0))
+                .andExpect(jsonPath("$.data.prevTotal").value(798_000))
                 .andExpect(jsonPath("$.data.covers[0].payerSeat").value(2));
     }
 
@@ -173,7 +175,7 @@ class LedgerControllerTest {
     @Test
     void items_returnsAllItems() throws Exception {
         when(service.items(USER)).thenReturn(List.of(
-                new ItemView(10, "월세", 1, "FIXED", 850_000L, 25, false, true, false, 0, 0, null)));
+                new ItemView(10, "월세", 1, "FIXED", 850_000L, 25, false, true, false, 0, 0, null, 0)));
 
         mockMvc.perform(get("/api/ledger/items").header("X-User-Id", USER))
                 .andExpect(status().isOk())

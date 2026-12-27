@@ -61,7 +61,7 @@ chat-service:
   image:
     name: chat-service
     # 2026-11-09 위키 던전 HP 배틀 + 도감 복습
-    tag: "sha-b17de5ce80c82290cacc179522f2695f08ff705d"
+    tag: "sha-a5864f111fecd4771452bfd040be8680f6df1eb5"
   service:
     port: 8080
     type: ClusterIP
@@ -84,7 +84,7 @@ frontend:
   image:
     name: frontend
     # 2026-11-09 던전 중간 나가기 + 복습 종료 처리
-    tag: "sha-9f068fd116f1c86d22b68d262705c90befa26fe9"
+    tag: "sha-c9a3bc0922eb68cc5504226c187071d0485fa5d3"
   service:
     port: 80
     type: ClusterIP
