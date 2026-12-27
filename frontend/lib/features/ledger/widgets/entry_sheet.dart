@@ -9,29 +9,39 @@ import 'ledger_style.dart';
 const _maxAmount = 100000000;
 
 /// 기록 입력 시트. 금액(화면 키패드) → 항목 칩 → 저장. [edit]이 있으면 그 기록을 고친다.
+/// [presetDate]를 주면 그 날짜로 시작한다(달력에서 날짜를 골랐을 때).
 Future<void> showEntrySheet(
   BuildContext context, {
   required MonthView view,
   EntryView? edit,
   int? presetItemId,
+  DateTime? presetDate,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) =>
-        EntrySheet(view: view, edit: edit, presetItemId: presetItemId),
+    builder: (_) => EntrySheet(
+        view: view,
+        edit: edit,
+        presetItemId: presetItemId,
+        presetDate: presetDate),
   );
 }
 
 class EntrySheet extends ConsumerStatefulWidget {
   const EntrySheet(
-      {super.key, required this.view, this.edit, this.presetItemId});
+      {super.key,
+      required this.view,
+      this.edit,
+      this.presetItemId,
+      this.presetDate});
 
   final MonthView view;
   final EntryView? edit;
   final int? presetItemId;
+  final DateTime? presetDate;
 
   @override
   ConsumerState<EntrySheet> createState() => _EntrySheetState();
@@ -89,10 +99,12 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
       _payerTouched = true;
       _memo.text = edit.memo ?? '';
     } else {
-      _date = _today;
+      final preset = widget.presetDate;
+      _date = preset == null || preset.isAfter(_today) ? _today : preset;
       // 보관한 항목은 칩에 없으니 미리 고르지 않는다.
-      final preset = _item(widget.presetItemId);
-      _itemId = preset == null || preset.archived ? null : preset.id;
+      final presetItem = _item(widget.presetItemId);
+      _itemId =
+          presetItem == null || presetItem.archived ? null : presetItem.id;
       _payer = _defaultPayer(_itemId);
     }
   }
@@ -256,7 +268,7 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
                       key: const ValueKey('ledger-amount'),
                       style: TextStyle(
                         fontSize: 44,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: -1,
                         fontFeatures: ledgerFigures,
                         color: _amount == 0 ? muted : scheme.onSurface,
@@ -343,7 +355,7 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
                     child: OutlinedButton(
                       onPressed: _canSave ? () => _save(another: true) : null,
                       style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(50)),
+                          minimumSize: const Size.fromHeight(52)),
                       child: const Text('저장하고 하나 더'),
                     ),
                   ),
@@ -353,7 +365,7 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
                   child: FilledButton(
                     onPressed: _canSave ? () => _save(another: false) : null,
                     style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(50)),
+                        minimumSize: const Size.fromHeight(52)),
                     child: const Text('저장'),
                   ),
                 ),
@@ -393,11 +405,11 @@ class _Keypad extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
                       child: Material(
-                        color: scheme.surfaceContainerHighest.withAlpha(140),
-                        borderRadius: BorderRadius.circular(12),
+                        color: LedgerColors.fill(context),
+                        borderRadius: BorderRadius.circular(14),
                         child: InkWell(
                           key: ValueKey('ledger-key-$k'),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           onTap: () => onKey(k),
                           child: SizedBox(
                             height: 50,

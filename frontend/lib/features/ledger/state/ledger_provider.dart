@@ -38,11 +38,26 @@ final itemEntriesProvider =
   return ref.watch(ledgerApiProvider).entries(month: month, itemId: itemId);
 });
 
+/// 고른 달의 모든 기록(달력 보기).
+final monthEntriesProvider =
+    FutureProvider.autoDispose<List<EntryView>>((ref) {
+  ref.watch(authProvider.select((s) => s.userId));
+  final month = ref.watch(selectedMonthProvider);
+  return ref.watch(ledgerApiProvider).entries(month: month);
+});
+
+/// 첫 화면 보기 방식. 장부 화면을 나가면 목록으로 돌아간다.
+enum LedgerViewMode { list, calendar }
+
+final ledgerViewModeProvider =
+    StateProvider.autoDispose<LedgerViewMode>((ref) => LedgerViewMode.list);
+
 /// 기록·항목이 바뀐 뒤 첫 화면과 항목 기록을 다시 읽는다. 스낵바 "되돌리기"처럼
 /// 위젯이 사라진 뒤에도 부를 수 있게 컨테이너를 받는다
 /// (`ProviderScope.containerOf(context, listen: false)`).
 void refreshLedger(ProviderContainer container) {
   container.invalidate(ledgerMonthProvider);
   container.invalidate(itemEntriesProvider);
+  container.invalidate(monthEntriesProvider);
   container.invalidate(ledgerItemsProvider);
 }

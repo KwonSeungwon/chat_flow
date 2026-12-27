@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'state/ledger_api.dart';
 import 'state/ledger_models.dart';
 import 'state/ledger_provider.dart';
+import 'state/ledger_schedule.dart';
 import 'widgets/entry_sheet.dart';
+import 'widgets/ledger_calendar.dart';
 import 'widgets/ledger_style.dart';
 import 'widgets/pay_confirm.dart';
 import 'widgets/start_view.dart';
@@ -19,40 +21,37 @@ class LedgerPage extends ConsumerWidget {
     final async = ref.watch(ledgerMonthProvider);
     final view = async.valueOrNull;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('공동 장부'),
-        actions: [
-          if (view != null)
-            IconButton(
-              icon: const Icon(Icons.settings_outlined),
-              tooltip: '장부 설정',
-              onPressed: () => context.push('/ledger/settings'),
-            ),
-        ],
-      ),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => _ErrorView(
-          message: e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.',
-          onRetry: () => ref.invalidate(ledgerMonthProvider),
-        ),
-        data: (v) => v == null
-            ? const LedgerStartView()
-            : Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: _Home(view: v),
-                ),
+    return LedgerTheme(
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('공동 장부'),
+          actions: [
+            if (view != null) const _ViewToggle(),
+            if (view != null)
+              IconButton(
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: '장부 설정',
+                onPressed: () => context.push('/ledger/settings'),
               ),
-      ),
-      bottomNavigationBar: view == null
-          ? null
-          : SafeArea(
-              child: Center(
-                heightFactor: 1,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
+            const SizedBox(width: 4),
+          ],
+        ),
+        body: async.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => _ErrorView(
+            message:
+                e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.',
+            onRetry: () => ref.invalidate(ledgerMonthProvider),
+          ),
+          data: (v) => LedgerWidth(
+            child: v == null ? const LedgerStartView() : _Home(view: v),
+          ),
+        ),
+        bottomNavigationBar: view == null
+            ? null
+            : SafeArea(
+                child: LedgerWidth(
+                  heightFactor: 1,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                     child: FilledButton(
@@ -67,7 +66,61 @@ class LedgerPage extends ConsumerWidget {
                   ),
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// 앱바의 [목록 | 달력] 전환.
+class _ViewToggle extends ConsumerWidget {
+  const _ViewToggle();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(ledgerViewModeProvider);
+    Widget seg(LedgerViewMode m, String label) {
+      final on = mode == m;
+      return Semantics(
+        button: true,
+        selected: on,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => ref.read(ledgerViewModeProvider.notifier).state = m,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            constraints: const BoxConstraints(minWidth: 52, minHeight: 34),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: on ? LedgerColors.card(context) : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
             ),
+            child: Text(label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                  color: on
+                      ? LedgerColors.ink(context)
+                      : LedgerColors.muted(context),
+                )),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: LedgerColors.rule(context),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          seg(LedgerViewMode.list, '목록'),
+          seg(LedgerViewMode.calendar, '달력'),
+        ],
+      ),
     );
   }
 }
@@ -104,75 +157,105 @@ class _Home extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final today = ref.watch(ledgerTodayProvider)();
-    final isCurrent = view.month == ledgerMonth(today);
-    final rule = LedgerColors.rule(context);
-    final muted = LedgerColors.muted(context);
+    final mode = ref.watch(ledgerViewModeProvider);
+    final fixed = sortFixedItems(
+        [for (final i in view.items) if (i.isFixed) i], view.month, today);
+    final variable = [for (final i in view.items) if (!i.isFixed) i];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.chevron_left),
-              tooltip: '이전 달',
-              onPressed: () => ref
-                  .read(selectedMonthProvider.notifier)
-                  .update((m) => shiftMonth(m, -1)),
-            ),
-            Text(monthTitle(view.month),
-                style:
-                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-            IconButton(
-              icon: const Icon(Icons.chevron_right),
-              tooltip: '다음 달',
-              onPressed: isCurrent
-                  ? null
-                  : () => ref
-                      .read(selectedMonthProvider.notifier)
-                      .update((m) => shiftMonth(m, 1)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _Totals(view: view),
-        if (!view.partnerJoined())
-          InkWell(
-            onTap: () => context.push('/ledger/settings'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Text(
-                '${withSubject(view.memberName(view.partnerSeat))} 아직 합류하지 않았다. 설정에서 초대 코드를 보내 줘.',
-                style: TextStyle(color: muted, fontSize: 13, height: 1.4),
-              ),
-            ),
-          ),
+        _MonthSwitcher(view: view, today: today),
+        const SizedBox(height: 4),
+        _Hero(view: view),
         const SizedBox(height: 12),
-        Divider(color: rule, height: 1),
-        for (final item in view.items) ...[
-          _ItemRow(view: view, item: item),
-          Divider(color: rule, height: 1),
+        if (mode == LedgerViewMode.calendar)
+          LedgerCalendarCard(view: view)
+        else ...[
+          if (fixed.isNotEmpty) ...[
+            _ItemsCard(
+              title: '고정비',
+              trailing:
+                  '${fixed.where((i) => i.paid).length}/${fixed.length} 냄',
+              view: view,
+              items: fixed,
+              today: today,
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (variable.isNotEmpty) ...[
+            _ItemsCard(
+              title: '변동비',
+              trailing: won(variable.fold(0, (sum, i) => sum + i.monthTotal)),
+              view: view,
+              items: variable,
+              today: today,
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (view.covers.isNotEmpty) _Covers(view: view),
         ],
-        if (view.covers.isNotEmpty) _Covers(view: view),
       ],
     );
   }
 }
 
-/// 두 사람이 이번 달 낸 합계와 비율 막대.
-class _Totals extends StatelessWidget {
-  const _Totals({required this.view});
+class _MonthSwitcher extends ConsumerWidget {
+  const _MonthSwitcher({required this.view, required this.today});
+
+  final MonthView view;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isCurrent = view.month == ledgerMonth(today);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.chevron_left_rounded),
+          tooltip: '이전 달',
+          onPressed: () => ref
+              .read(selectedMonthProvider.notifier)
+              .update((m) => shiftMonth(m, -1)),
+        ),
+        Text(monthTitle(view.month),
+            style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                fontFeatures: ledgerFigures,
+                color: LedgerColors.ink(context))),
+        IconButton(
+          icon: const Icon(Icons.chevron_right_rounded),
+          tooltip: '다음 달',
+          onPressed: isCurrent
+              ? null
+              : () => ref
+                  .read(selectedMonthProvider.notifier)
+                  .update((m) => shiftMonth(m, 1)),
+        ),
+      ],
+    );
+  }
+}
+
+/// 장부 전체 합계와 지난달 대비, 두 사람 비율 막대와 사람별 합계(사람별 증감은 없다).
+class _Hero extends StatelessWidget {
+  const _Hero({required this.view});
 
   final MonthView view;
 
   @override
   Widget build(BuildContext context) {
+    final ink = LedgerColors.ink(context);
+    final muted = LedgerColors.muted(context);
     final seats = [view.mySeat, view.partnerSeat];
     final amounts = [for (final s in seats) view.totalFor(s)];
-    final sum = amounts[0] + amounts[1];
+    final sum = view.total;
+    final delta = deltaText(sum, view.prevTotal);
+    final monthNo = int.parse(view.month.split('-')[1]);
 
-    Widget sumOf(int i) {
+    Widget seatSum(int i) {
       final seat = seats[i];
       return Column(
         crossAxisAlignment:
@@ -183,17 +266,16 @@ class _Totals extends StatelessWidget {
             name: view.memberName(seat),
             suffix: i == 0 ? '(나)' : null,
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               won(amounts[i]),
               style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
                 fontFeatures: ledgerFigures,
-                color: Theme.of(context).colorScheme.onSurface,
+                color: ink,
               ),
             ),
           ),
@@ -201,57 +283,164 @@ class _Totals extends StatelessWidget {
       );
     }
 
-    return Column(
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(child: sumOf(0)),
-            const SizedBox(width: 12),
-            Expanded(child: sumOf(1)),
-          ],
-        ),
-        const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: SizedBox(
-            height: 8,
-            child: sum == 0
-                ? ColoredBox(color: LedgerColors.rule(context))
-                : Row(
-                    children: [
-                      for (var i = 0; i < 2; i++)
-                        if (amounts[i] > 0)
-                          Expanded(
-                            flex: (amounts[i] * 1000 ~/ sum).clamp(1, 1000),
-                            child: ColoredBox(
-                                color: LedgerColors.seat(context, seats[i])),
-                          ),
-                    ],
-                  ),
+    return LedgerCard(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$monthNo월 장부 전체',
+              style: TextStyle(
+                  color: muted, fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              won(sum),
+              style: TextStyle(
+                fontSize: 34,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -1,
+                height: 1.15,
+                fontFeatures: ledgerFigures,
+                color: ink,
+              ),
+            ),
           ),
-        ),
-      ],
+          if (delta != null) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: LedgerColors.fill(context),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Text(
+                    delta == '같음' ? '지난달과 같음' : '지난달보다 $delta원',
+                    style: TextStyle(
+                        color: ink,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: ledgerFigures),
+                  ),
+                ),
+                Text('지난달 전체 ${won(view.prevTotal)}',
+                    style: TextStyle(
+                        color: muted, fontSize: 13, fontFeatures: ledgerFigures)),
+              ],
+            ),
+          ],
+          const SizedBox(height: 18),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: SizedBox(
+              height: 8,
+              child: sum == 0
+                  ? ColoredBox(color: LedgerColors.fill(context))
+                  : Row(
+                      children: [
+                        for (var i = 0; i < 2; i++)
+                          if (amounts[i] > 0)
+                            Expanded(
+                              flex: (amounts[i] * 1000 ~/ sum).clamp(1, 1000),
+                              child: ColoredBox(
+                                  color: LedgerColors.seat(context, seats[i])),
+                            ),
+                      ],
+                    ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: seatSum(0)),
+              const SizedBox(width: 12),
+              Expanded(child: seatSum(1)),
+            ],
+          ),
+          if (!view.partnerJoined()) ...[
+            const SizedBox(height: 14),
+            Divider(height: 1, color: LedgerColors.rule(context)),
+            InkWell(
+              onTap: () => context.push('/ledger/settings'),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  '${withSubject(view.memberName(view.partnerSeat))} 아직 합류하지 않았다. 설정에서 초대 코드를 보내 줘.',
+                  style: TextStyle(color: muted, fontSize: 13, height: 1.4),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 고정비·변동비 카드.
+class _ItemsCard extends StatelessWidget {
+  const _ItemsCard({
+    required this.title,
+    required this.trailing,
+    required this.view,
+    required this.items,
+    required this.today,
+  });
+
+  final String title;
+  final String trailing;
+  final MonthView view;
+  final List<ItemView> items;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final rule = LedgerColors.rule(context);
+    return LedgerCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LedgerCardHeader(title: title, trailing: trailing),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0)
+              Divider(height: 1, indent: 20, endIndent: 20, color: rule),
+            _ItemRow(
+              view: view,
+              item: items[i],
+              status: items[i].isFixed
+                  ? dueStatus(items[i], view.month, today)
+                  : null,
+            ),
+          ],
+          const SizedBox(height: 6),
+        ],
+      ),
     );
   }
 }
 
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.view, required this.item});
+  const _ItemRow({required this.view, required this.item, this.status});
 
   final MonthView view;
   final ItemView item;
+  final DueStatus? status;
 
   @override
   Widget build(BuildContext context) {
     final muted = LedgerColors.muted(context);
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    final amountStyle = TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-        fontFeatures: ledgerFigures,
-        color: onSurface);
-    final metaStyle = TextStyle(color: muted, fontSize: 12.5);
+    final ink = LedgerColors.ink(context);
+    final metaStyle =
+        TextStyle(color: muted, fontSize: 13, fontFeatures: ledgerFigures);
+    final delta = itemDeltaText(item);
 
     String? sub;
     if (item.isFixed) {
@@ -267,25 +456,44 @@ class _ItemRow extends StatelessWidget {
       }
     }
 
+    // 상태만 말한다. 담당자 이름은 붙이지 않는다.
+    final Widget? statusPill = switch (status) {
+      DueStatus.overdue =>
+        LedgerPill(text: '지남', color: LedgerColors.seal(context)),
+      DueStatus.soon =>
+        LedgerPill(text: '곧', color: LedgerColors.accent(context)),
+      _ => null,
+    };
+
     return InkWell(
       onTap: () => context.push('/ledger/item/${item.id}'),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 64),
+        constraints: const BoxConstraints(minHeight: 68),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
           child: Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.name,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: onSurface)),
-                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(item.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: ink)),
+                        ),
+                        if (statusPill != null) ...[
+                          const SizedBox(width: 6),
+                          statusPill,
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
                         if (item.ownerSeat != null)
@@ -300,8 +508,7 @@ class _ItemRow extends StatelessWidget {
                           Flexible(
                             child: Text(sub,
                                 overflow: TextOverflow.ellipsis,
-                                style: metaStyle.copyWith(
-                                    fontFeatures: ledgerFigures)),
+                                style: metaStyle),
                           ),
                         if (item.ownerSeat == null && sub == null)
                           Text('담당 없음', style: metaStyle),
@@ -310,26 +517,54 @@ class _ItemRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               if (item.isFixed)
-                _PaidBadge(
-                  item: item,
-                  paid: item.paid,
-                  onTap: item.paid
-                      ? () async {
-                          context.push('/ledger/item/${item.id}');
-                          return false;
-                        }
-                      : () => markPaid(context, view, item),
-                )
-              else
                 Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(won(item.monthTotal), style: amountStyle),
-                    const SizedBox(height: 2),
-                    Text('${item.count}건', style: metaStyle),
+                    _PaidBadge(
+                      item: item,
+                      paid: item.paid,
+                      onTap: item.paid
+                          ? () async {
+                              context.push('/ledger/item/${item.id}');
+                              return false;
+                            }
+                          : () => markPaid(context, view, item),
+                    ),
+                    if (delta != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text(delta, style: metaStyle),
+                      ),
                   ],
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(won(item.monthTotal),
+                          style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: ledgerFigures,
+                              color: ink)),
+                      const SizedBox(height: 3),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('${item.count}건', style: metaStyle),
+                          if (delta != null) ...[
+                            const SizedBox(width: 6),
+                            Text(delta, style: metaStyle),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
             ],
           ),
@@ -473,28 +708,25 @@ class _Covers extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = LedgerColors.muted(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
+    return LedgerCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('대신 낸 돈',
-              style: TextStyle(
-                  color: muted, fontSize: 13, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
+          const LedgerCardHeader(title: '대신 낸 돈'),
           for (final c in view.covers)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
               child: Text(
                 '${withSubject(view.memberName(c.payerSeat))} ${view.memberName(c.ownerSeat)} 몫 ${won(c.amount)} 냄',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 14.5,
+                  height: 1.4,
                   fontFeatures: ledgerFigures,
-                  color: Theme.of(context).colorScheme.onSurface,
+                  color: LedgerColors.ink(context),
                 ),
               ),
             ),
+          const SizedBox(height: 14),
         ],
       ),
     );

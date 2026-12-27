@@ -13,6 +13,7 @@ MonthView fakeMonth({
   List<CoverView> covers = const [],
   int myTotal = 0,
   int partnerTotal = 0,
+  int prevTotal = 0,
 }) {
   final partnerSeat = mySeat == 1 ? 2 : 1;
   return MonthView(
@@ -29,6 +30,7 @@ MonthView fakeMonth({
     ],
     items: items ?? fakeItems,
     covers: covers,
+    prevTotal: prevTotal,
   );
 }
 
