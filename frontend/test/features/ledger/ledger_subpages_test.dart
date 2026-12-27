@@ -412,6 +412,26 @@ void main() {
     expect(api.patchedItems.last.$2, {'clearDueDay': true});
   });
 
+  testWidgets('switching to variable clears the due day', (tester) async {
+    final api = FakeLedgerApi(
+        month: fakeMonth(items: const [
+      ItemView(
+          id: 1,
+          name: '월세·관리비',
+          ownerSeat: 1,
+          kind: LedgerItemKind.fixed,
+          dueDay: 25),
+    ]));
+    await _pump(tester, api, '/ledger/settings');
+    await tester.tap(find.text('월세·관리비'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('변동비'));
+    await tester.pump();
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+    expect(api.patchedItems.last.$2, {'kind': 'VARIABLE', 'clearDueDay': true});
+  });
+
   group('layout', () {
     const sizes = [Size(390, 844), Size(390, 664), Size(1180, 820)];
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
