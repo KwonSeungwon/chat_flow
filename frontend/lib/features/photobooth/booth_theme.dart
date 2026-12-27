@@ -1,60 +1,88 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import 'knit_patterns.dart';
-
-/// 포토부스 화면 색. 아이보리 니트 바탕에 레드 주 버튼, 포인트 그린.
+/// 포토부스 화면 색(새해). 한지 아이보리 바탕에 홍 주 버튼, 금박 장식, 먹색 글자.
 class BoothColors {
   BoothColors._();
 
-  static const ivory = Color(0xFFF3EBDD);
-  static const knitGap = Color(0xFFE4D8C4);
-  static const card = Color(0xFFFBF7F0);
-  static const line = Color(0xFFDCCDB8);
-  static const red = Color(0xFFB3242D);
-  static const redDeep = Color(0xFF8E1B23);
-  static const green = Color(0xFF2F5D44);
-  static const ink = Color(0xFF3B2A24);
-  static const subInk = Color(0xFF6E5D52);
-  static const onRed = Color(0xFFFFF8EC);
-  static const placeholder = Color(0xFFE8DDCB);
+  static const ivory = Color(0xFFF6EFE2);
+  static const fiber = Color(0xFFDCCDB2);
+  static const card = Color(0xFFFCF8F1);
+  static const line = Color(0xFFE0D1B6);
+  static const red = Color(0xFFB51F2E);
+  static const redDeep = Color(0xFF84141F);
+  static const gold = Color(0xFFE8C56A);
+  static const ink = Color(0xFF2D2420);
+  static const subInk = Color(0xFF66594F);
+  static const onRed = Color(0xFFFFF6E4);
+  static const placeholder = Color(0xFFECE1CC);
 }
 
-/// 화면 전체에 까는 은은한 아이보리 니트. 니트 한 조각을 한 번만 녹화해 두고
-/// 그 Picture를 반복해 깐다(코를 매번 계산하지 않는다).
-class KnitBackdrop extends StatelessWidget {
-  const KnitBackdrop({super.key, required this.child});
+/// 화면 전체에 까는 한지 결: 아이보리 바탕에 옅은 닥나무 섬유와 드문드문 금박 조각.
+/// 한 조각을 한 번만 녹화해 두고 그 Picture를 반복해 깐다.
+class HanjiBackdrop extends StatelessWidget {
+  const HanjiBackdrop({super.key, required this.child});
 
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      painter: const _KnitPainter(),
+      painter: const _HanjiPainter(),
       child: child,
     );
   }
 }
 
-class _KnitPainter extends CustomPainter {
-  const _KnitPainter();
+class _HanjiPainter extends CustomPainter {
+  const _HanjiPainter();
 
-  static const _unit = 0.72;
-  static const _cols = 8;
-  static const _rows = 8;
-  static const tileSize =
-      Size(knitStitchWidth * _unit * _cols, knitStitchHeight * _unit * _rows);
+  static const tileSize = Size(260, 260);
 
   static ui.Picture? _tile;
 
   static ui.Picture _picture() => _tile ??= () {
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
-        final area = Offset.zero & tileSize;
-        canvas.clipRect(area);
-        paintKnit(canvas, area, const [BoothColors.ivory], (_, __) => 0,
-            unit: _unit, gap: BoothColors.knitGap);
+        canvas.clipRect(Offset.zero & tileSize);
+        final rnd = math.Random(2027);
+        // 짧게 휜 섬유. 타일 밖으로 나가지 않게 가장자리를 비운다.
+        for (var i = 0; i < 90; i++) {
+          final p = Offset(12 + rnd.nextDouble() * (tileSize.width - 24),
+              12 + rnd.nextDouble() * (tileSize.height - 24));
+          final a = rnd.nextDouble() * math.pi;
+          final l = 5 + rnd.nextDouble() * (i < 12 ? 6 : 4) * 2;
+          final d = Offset(math.cos(a), math.sin(a)) * l;
+          final bend = Offset(-d.dy, d.dx) * (rnd.nextDouble() - 0.5) * 0.5;
+          canvas.drawPath(
+              Path()
+                ..moveTo(p.dx - d.dx / 2, p.dy - d.dy / 2)
+                ..quadraticBezierTo(p.dx + bend.dx, p.dy + bend.dy,
+                    p.dx + d.dx / 2, p.dy + d.dy / 2),
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeCap = StrokeCap.round
+                ..strokeWidth = 0.7 + rnd.nextDouble()
+                ..color = BoothColors.fiber
+                    .withValues(alpha: 0.2 + rnd.nextDouble() * 0.25));
+        }
+        // 금박 조각.
+        for (var i = 0; i < 9; i++) {
+          final c = Offset(14 + rnd.nextDouble() * (tileSize.width - 28),
+              14 + rnd.nextDouble() * (tileSize.height - 28));
+          final r = 1.6 + rnd.nextDouble() * 2.4;
+          final path = Path();
+          for (var k = 0; k < 5; k++) {
+            final a = k / 5 * math.pi * 2 + rnd.nextDouble() * 0.6;
+            final rr = r * (0.6 + rnd.nextDouble() * 0.6);
+            final q = c + Offset(math.cos(a), math.sin(a)) * rr;
+            k == 0 ? path.moveTo(q.dx, q.dy) : path.lineTo(q.dx, q.dy);
+          }
+          canvas.drawPath(path..close(),
+              Paint()..color = BoothColors.gold.withValues(alpha: 0.6));
+        }
         return recorder.endRecording();
       }();
 
@@ -73,7 +101,7 @@ class _KnitPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_KnitPainter old) => false;
+  bool shouldRepaint(_HanjiPainter old) => false;
 }
 
 /// 바느질 점선. 둥근 사각형 안쪽에 [inset]만큼 들어가 [color] 점선을 긋는다.
@@ -113,7 +141,7 @@ class StitchPainter extends CustomPainter {
       old.width != width;
 }
 
-/// 레드 주 버튼. 안쪽에 아이보리 바느질 점선이 있다.
+/// 홍 주 버튼. 안쪽에 금박 점선이 있다.
 class BoothPrimaryButton extends StatelessWidget {
   const BoothPrimaryButton({
     super.key,
@@ -146,7 +174,7 @@ class BoothPrimaryButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(height / 2),
           child: CustomPaint(
             painter: StitchPainter(
-                color: BoothColors.onRed.withValues(alpha: enabled ? 0.7 : 0.4),
+                color: BoothColors.gold.withValues(alpha: enabled ? 0.9 : 0.4),
                 radius: height / 2,
                 inset: 5),
             child: SizedBox(
@@ -207,7 +235,7 @@ class BoothSecondaryButton extends StatelessWidget {
   }
 }
 
-/// 패널 안 소제목. 오른쪽에 지금 고른 값을 레드로 붙인다.
+/// 패널 안 소제목. 오른쪽에 지금 고른 값을 홍색으로 붙인다.
 class BoothSectionTitle extends StatelessWidget {
   const BoothSectionTitle(this.title, {super.key, this.value});
 

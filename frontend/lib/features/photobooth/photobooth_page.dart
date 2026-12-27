@@ -974,7 +974,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     };
   }
 
-  /// 포토부스 화면 뼈대: 아이보리 니트 바탕, 투명 앱바.
+  /// 포토부스 화면 뼈대: 한지 바탕, 투명 앱바.
   Widget _boothScaffold(BuildContext context, Widget body) {
     return Scaffold(
       backgroundColor: BoothColors.ivory,
@@ -991,7 +991,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         scrolledUnderElevation: 0,
       ),
       extendBodyBehindAppBar: false,
-      body: KnitBackdrop(child: SafeArea(child: body)),
+      body: HanjiBackdrop(child: SafeArea(child: body)),
     );
   }
 
@@ -1218,7 +1218,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       ),
       child: CustomPaint(
         foregroundPainter: const StitchPainter(
-            color: Color(0x99B3242D), radius: 16, inset: -4.5, width: 1.4),
+            color: Color(0xCCC99A3A), radius: 16, inset: -4.5, width: 1.4),
         child: SizedBox(
           width: inner,
           height: inner * 3 / 4,
@@ -1419,7 +1419,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
-  /// 셔터: 레드 원판에 아이보리 바느질 고리.
+  /// 셔터: 홍 원판에 금박 점선 고리.
   Widget _shutter() {
     final enabled = !_running && !_composing;
     return Semantics(
@@ -1452,7 +1452,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   BoxDecoration(shape: BoxShape.circle, color: BoothColors.red),
               child: CustomPaint(
                 painter: StitchPainter(
-                    color: Color(0xCCFFF8EC), radius: 32, inset: 6),
+                    color: Color(0xE6E8C56A), radius: 32, inset: 6),
               ),
             ),
           ),
@@ -2387,7 +2387,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   }
 }
 
-/// 배경지 패턴 견본 타일. 고른 타일은 레드 테두리와 바느질 점선.
+/// 배경지 패턴 견본 타일. 고른 타일은 홍 테두리와 바느질 점선.
 class _PatternTile extends StatelessWidget {
   const _PatternTile({
     super.key,
@@ -2429,7 +2429,7 @@ class _PatternTile extends StatelessWidget {
   }
 }
 
-/// 타일 테두리: 고르면 레드 테두리 + 안쪽 아이보리 바느질 점선.
+/// 타일 테두리: 고르면 홍 테두리 + 안쪽 아이보리 바느질 점선.
 class _TileFrame extends StatelessWidget {
   const _TileFrame(
       {required this.width, required this.selected, required this.child});
