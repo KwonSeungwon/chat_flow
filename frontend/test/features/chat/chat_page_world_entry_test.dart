@@ -121,7 +121,7 @@ void main() {
     expect(find.text('LEDGER PAGE'), findsOneWidget);
   });
 
-  testWidgets('wide AppBar "크리스마스 네컷" icon opens /photobooth', (tester) async {
+  testWidgets('wide AppBar "새해 네컷" icon opens /photobooth', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -138,7 +138,7 @@ void main() {
 
     await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('크리스마스 네컷'));
+    await tester.tap(find.byTooltip('새해 네컷'));
     await tester.pumpAndSettle();
     expect(find.text('PHOTOBOOTH PAGE'), findsOneWidget);
   });

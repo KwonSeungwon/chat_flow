@@ -23,7 +23,7 @@ void main() {
   Rect card(WidgetTester tester, String title) => tester
       .getRect(find.ancestor(of: find.text(title), matching: find.byType(InkWell)));
 
-  const titles = ['새 채팅방', '개발 위키던전', '공동 장부', '크리스마스 네컷'];
+  const titles = ['새 채팅방', '개발 위키던전', '공동 장부', '새해 네컷'];
 
   for (final size in const [
     Size(390, 844),
@@ -39,7 +39,7 @@ void main() {
         await pumpAt(tester, size, theme: dark ? AppTheme.dark : AppTheme.light);
         expect(tester.takeException(), isNull);
         expect(find.text('오늘은 뭐 하고 놀까요?'), findsOneWidget);
-        expect(find.text('12월 한정'), findsOneWidget);
+        expect(find.text('2027 새해'), findsOneWidget);
         final first = card(tester, titles.first);
         for (final t in titles) {
           final r = card(tester, t);
@@ -74,7 +74,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -600));
     await tester.pump();
-    expect(card(tester, '크리스마스 네컷').bottom, lessThanOrEqualTo(300));
+    expect(card(tester, '새해 네컷').bottom, lessThanOrEqualTo(300));
   });
 
   for (final size in const [Size(820, 1180), Size(1280, 800)]) {
@@ -110,13 +110,13 @@ void main() {
     );
     // 배지는 이름·설명 뒤에 읽힌다.
     expect(
-      tester.getSemantics(find.text('크리스마스 네컷')),
+      tester.getSemantics(find.text('새해 네컷')),
       matchesSemantics(
         isButton: true,
         hasTapAction: true,
         isFocusable: true,
         hasFocusAction: true,
-        label: '크리스마스 네컷\n8장 찍고 4장 골라 꾸며요\n12월 한정',
+        label: '새해 네컷\n8장 찍고 4장 골라 꾸며요\n2027 새해',
       ),
     );
     handle.dispose();
@@ -170,7 +170,7 @@ void main() {
     for (final (title, page) in const [
       ('개발 위키던전', 'WORLD'),
       ('공동 장부', 'LEDGER'),
-      ('크리스마스 네컷', 'PHOTOBOOTH'),
+      ('새해 네컷', 'PHOTOBOOTH'),
     ]) {
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();

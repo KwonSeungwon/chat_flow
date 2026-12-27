@@ -36,7 +36,7 @@ bool isWideBooth(Size size) => size.shortestSide >= 600 || size.width >= 900;
 bool isSideBySideResult(Size size) =>
     size.width >= 900 || (isWideBooth(size) && size.width > size.height);
 
-/// 크리스마스 네컷: 들어오면 바로 여덟 장 연속 촬영 → 잘 나온 네 장 고르기 →
+/// 새해 네컷: 들어오면 바로 여덟 장 연속 촬영 → 잘 나온 네 장 고르기 →
 /// 결과에서 배경지·꾸미기 → 저장.
 
 class PhotoboothPage extends ConsumerStatefulWidget {
@@ -941,7 +941,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   static String _fileName(DateTime t) {
     String two(int v) => v.toString().padLeft(2, '0');
-    return 'christmas-4cut-${t.year}${two(t.month)}${two(t.day)}'
+    return 'newyear-4cut-${t.year}${two(t.month)}${two(t.day)}'
         '-${two(t.hour)}${two(t.minute)}${two(t.second)}.png';
   }
 
@@ -961,7 +961,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     return Scaffold(
       backgroundColor: BoothColors.ivory,
       appBar: AppBar(
-        title: const Text('크리스마스 네컷'),
+        title: const Text('새해 네컷'),
         backgroundColor: Colors.transparent,
         foregroundColor: BoothColors.redDeep,
         titleTextStyle: Theme.of(context)

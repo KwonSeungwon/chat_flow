@@ -300,6 +300,13 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('화면 이름은 새해 네컷이고 크리스마스 네컷 표기는 없다', (tester) async {
+    await pump(tester);
+    await startCapture(tester);
+    expect(find.text('새해 네컷'), findsOneWidget);
+    expect(find.text('크리스마스 네컷'), findsNothing);
+  });
+
   testWidgets('진입하면 프레임 고르기 없이 바로 촬영 화면이다', (tester) async {
     await pump(tester);
     await startCapture(tester);
@@ -1039,7 +1046,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(picker.savedBytes, isNotNull);
-    expect(picker.savedName, 'christmas-4cut-20261225-200509.png');
+    expect(picker.savedName, 'newyear-4cut-20261225-200509.png');
     expect(find.text('저장했어요'), findsOneWidget);
   });
 

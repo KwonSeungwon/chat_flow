@@ -30,14 +30,14 @@ enum Play {
     darkColor: Color(0xFF7CC79A),
   ),
   photobooth(
-    title: '크리스마스 네컷',
-    tag: '📸 크리스마스 네컷',
+    title: '새해 네컷',
+    tag: '🎆 새해 네컷',
     blurb: '8장 찍고 4장 골라 꾸며요',
     icon: Icons.photo_camera_front_outlined,
     route: '/photobooth',
     color: Color(0xFFB3242D),
     darkColor: Color(0xFFF07A80),
-    badge: '12월 한정',
+    badge: '2027 새해',
   );
 
   const Play({
