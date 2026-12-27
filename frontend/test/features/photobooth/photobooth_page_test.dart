@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gossiplog/core/theme/app_theme.dart';
 import 'package:gossiplog/features/photobooth/booth_camera.dart';
+import 'package:gossiplog/features/photobooth/booth_controls.dart';
 import 'package:gossiplog/features/photobooth/booth_theme.dart';
 import 'package:gossiplog/features/photobooth/knit_patterns.dart';
 import 'package:gossiplog/features/photobooth/face_finder.dart';
@@ -1804,6 +1805,26 @@ void main() {
       await tester.pump();
       expect(composed.last.style.effect, BoothEffect.snow);
     });
+
+    testWidgets('효과를 끈 합성이 실패하면 켜져 있던 효과로 되돌린다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      await tap(tester, stripEffect(BoothEffect.snow));
+      await tester.pump();
+      await tester.pump();
+      composeHolds = [];
+      await tap(tester, stripEffect(BoothEffect.snow));
+      await tester.pump();
+      expect(composeHolds!.single, isNotNull);
+      expect(composed.last.style.effectSeed, isNull);
+      composeHolds!.single.completeError(StateError('x'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('효과를 바꾸지 못했어요. 다시 눌러 주세요.'), findsOneWidget);
+      expect(tester.widget<EffectToggle>(stripEffect(BoothEffect.snow)).on,
+          isTrue,
+          reason: '눈이 다시 켜져 있다');
+    });
   });
 
   group('스티커', () {
@@ -2438,6 +2459,39 @@ void main() {
       await tap(tester, mineFrame);
       await settle(tester);
     }
+
+    testWidgets('크리스마스 배경지에서 내 이미지로 바꾸면 지난 시즌 묶음을 접을 수 있고, 되돌림이 실패하면 다시 펼친다',
+        (tester) async {
+      picker.pickCount = 1;
+      await pump(tester, decoder: await fakeDecoder(tester));
+      await shootAll(tester);
+      await tapFrame(tester, BoothPattern.nordic);
+      await settle(tester);
+      expect(tester.widget<PastSeasonToggle>(pastSeason).onTap, isNull,
+          reason: '크리스마스 배경지를 고른 동안은 접지 않는다');
+      await tapMineFrame(tester);
+      expect(tester.widget<PastSeasonToggle>(pastSeason).onTap, isNotNull);
+      await tap(tester, pastSeason);
+      await tester.pump();
+      expect(frameThumb(BoothPattern.nordic), findsNothing);
+
+      // 노르딕으로 돌아갔다가, 내 이미지로 바꾸는 합성 중에 묶음을 접고 그 합성이
+      // 실패하면 노르딕으로 되돌아가며 묶음이 다시 펼쳐진다(고른 값이 숨지 않는다).
+      await tapFrame(tester, BoothPattern.nordic);
+      await settle(tester);
+      composeHolds = [];
+      await tapMineFrame(tester);
+      await tap(tester, pastSeason);
+      await tester.pump();
+      expect(frameThumb(BoothPattern.nordic), findsNothing);
+      composeHolds!.single.completeError(StateError('x'));
+      await settle(tester);
+      expect(frameThumb(BoothPattern.nordic), findsOneWidget);
+      expect(tester.getSemantics(frameThumb(BoothPattern.nordic)),
+          isSemantics(isSelected: true));
+      composeHolds = null;
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('배경지 끝 "내 이미지"를 고르면 그 이미지로 다시 합성하고 필터·문구·스티커는 그대로',
         (tester) async {

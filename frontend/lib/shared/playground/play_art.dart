@@ -149,9 +149,9 @@ class PlayArt {
     strip(canvas, 30, 6, -0.12, 0.95);
     strip(canvas, 58, 4, 0.1, 0.95);
     _star(canvas, const Offset(16, 14), 6, _gold);
-    final snow = Paint()..color = Colors.white;
+    // 새해 반짝이(금빛 작은 별).
     for (final p in const [Offset(22, 30), Offset(104, 44), Offset(14, 56), Offset(96, 62)]) {
-      canvas.drawCircle(p, 2.2, snow);
+      _star(canvas, p, 2.8, _gold);
     }
   }
 

@@ -89,6 +89,7 @@ enum BoothPalette {
     motif: Color(0xFFF4ECDC),
     accent: Color(0xFF2D5A40),
     ink: Color(0xFFA11F29),
+    season: BoothSeason.christmas,
   ),
   ivory(
     label: '아이보리',
@@ -96,6 +97,7 @@ enum BoothPalette {
     motif: Color(0xFFB4232C),
     accent: Color(0xFF2D5A40),
     ink: Color(0xFFA11F29),
+    season: BoothSeason.christmas,
   ),
   green(
     label: '포레스트 그린',
@@ -103,6 +105,7 @@ enum BoothPalette {
     motif: Color(0xFFF4ECDC),
     accent: Color(0xFFB4232C),
     ink: Color(0xFF24513A),
+    season: BoothSeason.christmas,
   ),
   navy(
     label: '네이비',
@@ -110,6 +113,7 @@ enum BoothPalette {
     motif: Color(0xFFF4ECDC),
     accent: Color(0xFFB4232C),
     ink: Color(0xFF1F2B4B),
+    season: BoothSeason.christmas,
   ),
   burgundy(
     label: '버건디',
@@ -117,6 +121,7 @@ enum BoothPalette {
     motif: Color(0xFFF1E2C6),
     accent: Color(0xFFC9A25A),
     ink: Color(0xFF6B1D2C),
+    season: BoothSeason.christmas,
   );
 
   const BoothPalette({
@@ -125,7 +130,7 @@ enum BoothPalette {
     required this.motif,
     required this.accent,
     required this.ink,
-    this.season = BoothSeason.christmas,
+    required this.season,
   });
 
   final String label;
