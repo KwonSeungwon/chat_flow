@@ -93,8 +93,8 @@ void main() {
         _fixed(2, dueDay: 20),
         _fixed(3, dueDay: 2),
       ];
-      expect(sortFixedItems(items, '2026-11', today).map((i) => i.id),
-          [3, 2, 1]);
+      expect(
+          sortFixedItems(items, '2026-11', today).map((i) => i.id), [3, 2, 1]);
     });
   });
 

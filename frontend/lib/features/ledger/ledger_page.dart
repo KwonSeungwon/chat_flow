@@ -39,8 +39,7 @@ class LedgerPage extends ConsumerWidget {
         body: async.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => _ErrorView(
-            message:
-                e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.',
+            message: e is LedgerApiException ? e.userMessage : '장부를 불러오지 못했다.',
             onRetry: () => ref.invalidate(ledgerMonthProvider),
           ),
           data: (v) => LedgerWidth(
@@ -158,9 +157,14 @@ class _Home extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final today = ref.watch(ledgerTodayProvider)();
     final mode = ref.watch(ledgerViewModeProvider);
-    final fixed = sortFixedItems(
-        [for (final i in view.items) if (i.isFixed) i], view.month, today);
-    final variable = [for (final i in view.items) if (!i.isFixed) i];
+    final fixed = sortFixedItems([
+      for (final i in view.items)
+        if (i.isFixed) i
+    ], view.month, today);
+    final variable = [
+      for (final i in view.items)
+        if (!i.isFixed) i
+    ];
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -332,7 +336,9 @@ class _Hero extends StatelessWidget {
                 ),
                 Text('지난달 전체 ${won(view.prevTotal)}',
                     style: TextStyle(
-                        color: muted, fontSize: 13, fontFeatures: ledgerFigures)),
+                        color: muted,
+                        fontSize: 13,
+                        fontFeatures: ledgerFigures)),
               ],
             ),
           ],

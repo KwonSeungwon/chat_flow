@@ -157,7 +157,8 @@ void main() {
 
     await tester.drag(find.text('45,000원'), const Offset(-500, 0));
     await tester.pumpAndSettle();
-    await tester.drag(find.text('23,000원'), const Offset(-500, 0));
+    // 하나 남으면 위 합계 카드도 23,000원이라 아래 줄(기록)을 민다.
+    await tester.drag(find.text('23,000원').last, const Offset(-500, 0));
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -328,6 +329,8 @@ void main() {
     await _pump(tester, api, '/ledger/settings');
 
     await tester.ensureVisible(find.text('장부 나가기'));
+    // 카드로 나눠 길어져서 스크롤 범위가 다 잡힐 때까지 기다린다.
+    await tester.pumpAndSettle();
     await tester.tap(find.text('장부 나가기'));
     await tester.pumpAndSettle();
     expect(api.leaveCalls, 0);

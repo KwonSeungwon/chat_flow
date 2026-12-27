@@ -235,11 +235,11 @@ void main() {
               of: find.byKey(const ValueKey('ledger-day-1')),
               matching: find.text('3.3만')),
           findsOneWidget);
-      expect(find.byKey(const ValueKey('ledger-due-25-1-unpaid')),
-          findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('ledger-due-25-1-unpaid')), findsOneWidget);
       expect(find.byKey(const ValueKey('ledger-due-1-4-paid')), findsOneWidget);
-      expect(find.byKey(const ValueKey('ledger-due-5-2-unpaid')),
-          findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('ledger-due-5-2-unpaid')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -317,6 +317,13 @@ void main() {
           expect(tester.takeException(), isNull);
           await tester.tap(find.text('+ 이 날짜로 기록'));
           await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('start view fits ${size.width}x${size.height} ${mode.name}',
+            (tester) async {
+          await _pump(tester, FakeLedgerApi(), size: size, mode: mode);
+          expect(find.text('장부 만들기'), findsOneWidget);
           expect(tester.takeException(), isNull);
         });
       }

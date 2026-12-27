@@ -86,8 +86,8 @@ class LedgerTheme extends StatelessWidget {
           elevation: 0,
           scrolledUnderElevation: 0,
           centerTitle: false,
-          titleTextStyle: TextStyle(
-              color: ink, fontSize: 18, fontWeight: FontWeight.w700),
+          titleTextStyle:
+              TextStyle(color: ink, fontSize: 18, fontWeight: FontWeight.w700),
         ),
         bottomSheetTheme: base.bottomSheetTheme.copyWith(
           backgroundColor: card,
@@ -99,7 +99,8 @@ class LedgerTheme extends StatelessWidget {
         dialogTheme: base.dialogTheme.copyWith(
           backgroundColor: card,
           surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
@@ -120,20 +121,22 @@ class LedgerTheme extends StatelessWidget {
           ),
         ),
         chipTheme: base.chipTheme.copyWith(
-          color: WidgetStateProperty.resolveWith((s) =>
-              s.contains(WidgetState.selected) ? accent : fill),
+          color: WidgetStateProperty.resolveWith(
+              (s) => s.contains(WidgetState.selected) ? accent : fill),
           side: BorderSide.none,
           showCheckmark: false,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           labelStyle: TextStyle(
-              color: WidgetStateColor.resolveWith((s) =>
-                  s.contains(WidgetState.selected) ? onAccent : ink),
+              color: WidgetStateColor.resolveWith(
+                  (s) => s.contains(WidgetState.selected) ? onAccent : ink),
               fontSize: 14,
               fontWeight: FontWeight.w600),
         ),
         snackBarTheme: base.snackBarTheme.copyWith(
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
       child: child,

@@ -39,8 +39,7 @@ final itemEntriesProvider =
 });
 
 /// 고른 달의 모든 기록(달력 보기).
-final monthEntriesProvider =
-    FutureProvider.autoDispose<List<EntryView>>((ref) {
+final monthEntriesProvider = FutureProvider.autoDispose<List<EntryView>>((ref) {
   ref.watch(authProvider.select((s) => s.userId));
   final month = ref.watch(selectedMonthProvider);
   return ref.watch(ledgerApiProvider).entries(month: month);

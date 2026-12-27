@@ -112,8 +112,7 @@ class _Legend extends StatelessWidget {
         mark,
         const SizedBox(width: 6),
         Text(label,
-            style:
-                TextStyle(color: LedgerColors.muted(context), fontSize: 12)),
+            style: TextStyle(color: LedgerColors.muted(context), fontSize: 12)),
       ],
     );
   }
@@ -286,9 +285,7 @@ class _DaySheet extends ConsumerWidget {
               Expanded(
                 child: Text(dayLabel(date),
                     style: TextStyle(
-                        color: ink,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700)),
+                        color: ink, fontSize: 18, fontWeight: FontWeight.w700)),
               ),
               if (total > 0)
                 Text(won(total),
@@ -342,8 +339,8 @@ class _DaySheet extends ConsumerWidget {
             FilledButton(
               onPressed: () =>
                   showEntrySheet(context, view: view, presetDate: date),
-              style:
-                  FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52)),
               child: const Text('+ 이 날짜로 기록'),
             ),
           ],
