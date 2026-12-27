@@ -170,7 +170,7 @@ void main() {
               pattern: BoothPattern.dots,
               format: StripFormat.strip,
               filter: PhotoFilter.mono,
-              snowSeed: 9,
+              effectSeed: 9,
               stickers: [nose]),
           date));
       expect(_isNoseRed(px.at(_inCell(2, 0.3, 0.6))), isTrue,
@@ -286,7 +286,7 @@ void main() {
               pattern: BoothPattern.tartan,
               format: StripFormat.strip,
               filter: PhotoFilter.mono,
-              snowSeed: 3,
+              effectSeed: 3,
               stickers: [placed()]),
           date));
       expect(isMagenta(px.at(_inCell(1, 0.4, 0.5))), isTrue,

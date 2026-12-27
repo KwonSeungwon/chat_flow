@@ -21,7 +21,8 @@ class StripStyle {
     this.caption = defaultCaption,
     this.memo = '',
     this.filter = PhotoFilter.original,
-    this.snowSeed,
+    this.effectSeed,
+    this.effect = BoothEffect.sparkle,
     this.stickers = const [],
     this.backdrop,
   });
@@ -38,8 +39,11 @@ class StripStyle {
   final String memo;
   final PhotoFilter filter;
 
-  /// 칸 위에 뿌리는 눈의 시드. null이면 눈을 뿌리지 않는다.
-  final int? snowSeed;
+  /// 칸 위에 뿌리는 효과([effect])의 시드. null이면 아무것도 뿌리지 않는다.
+  final int? effectSeed;
+
+  /// 칸 위에 뿌리는 효과(반짝이·눈).
+  final BoothEffect effect;
 
   /// 칸 위 스티커(칸 좌표).
   final List<PlacedSticker> stickers;
@@ -55,7 +59,8 @@ class StripStyle {
           caption: caption,
           memo: memo,
           filter: filter,
-          snowSeed: snowSeed,
+          effectSeed: effectSeed,
+          effect: effect,
           stickers: stickers ?? this.stickers,
           backdrop: backdrop ?? this.backdrop);
 
@@ -102,13 +107,14 @@ class StripStyle {
       other.caption == caption &&
       other.memo == memo &&
       other.filter == filter &&
-      other.snowSeed == snowSeed &&
+      other.effectSeed == effectSeed &&
+      other.effect == effect &&
       listEquals(other.stickers, stickers) &&
       identical(other.backdrop, backdrop);
 
   @override
   int get hashCode => Object.hash(pattern, palette, format, caption, memo,
-      filter, snowSeed, Object.hashAll(stickers), backdrop);
+      filter, effectSeed, effect, Object.hashAll(stickers), backdrop);
 }
 
 /// 종이 한 장을 출력 캔버스에 놓는 자리: [origin]에 [scale]배로.
@@ -366,8 +372,10 @@ void _paintPaper(Canvas canvas, StripStyle style, DateTime date,
             ..filterQuality = FilterQuality.high
             ..colorFilter = style.filter.colorFilter);
       canvas.restore();
-      // 칸 위 눈은 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
-      if (style.snowSeed case final seed?) paintCellSnow(canvas, cell, seed, i);
+      // 칸 위 효과는 사진의 좌우 반전과 상관없이 화면에 보이는 방향으로 그린다.
+      if (style.effectSeed case final seed?) {
+        paintCellEffect(canvas, cell, seed, i, style.effect);
+      }
     }
     // 종이에 끼운 사진처럼 위쪽 안쪽에 옅은 그늘을 깐다.
     canvas.drawRect(

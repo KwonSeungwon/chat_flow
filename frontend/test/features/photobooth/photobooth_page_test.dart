@@ -1102,7 +1102,7 @@ void main() {
     expect(composed.last.pattern, BoothPattern.snowflake);
     expect(composed.last.style.filter, PhotoFilter.candle);
     expect(composed.last.caption, '둘이서');
-    expect(composed.last.style.snowSeed, composed.first.style.snowSeed);
+    expect(composed.last.style.effectSeed, composed.first.style.effectSeed);
     expect(tester.getSemantics(frameThumb(BoothPattern.snowflake)),
         isSemantics(isSelected: true));
     expect(find.text(BoothPattern.snowflake.label), findsOneWidget);
@@ -1709,52 +1709,100 @@ void main() {
     });
   });
 
-  group('눈송이', () {
-    final previewToggle = find.byKey(const Key('photobooth-snow-toggle'));
-    final stripToggle = find.byKey(const Key('photobooth-snow-strip'));
+  group('새해 효과(반짝이가 기본, 눈도 고를 수 있다)', () {
+    Finder previewEffect(BoothEffect e) =>
+        find.byKey(Key('photobooth-effect-${e.name}'));
+    Finder stripEffect(BoothEffect e) =>
+        find.byKey(Key('photobooth-strip-effect-${e.name}'));
+    BoothEffect? overlay(WidgetTester tester) {
+      final f = find.byType(EffectOverlay);
+      return f.evaluate().isEmpty ? null : tester.widget<EffectOverlay>(f).effect;
+    }
 
-    testWidgets('촬영 미리보기에 기본으로 눈이 내리고 끌 수 있다', (tester) async {
+    testWidgets('촬영 미리보기에 기본으로 반짝이가 내리고, 눈으로 바꾸거나 끌 수 있다', (tester) async {
       await pump(tester);
       await startCapture(tester);
-      expect(find.byType(SnowfallOverlay), findsOneWidget);
-      await tap(tester, previewToggle);
+      expect(overlay(tester), BoothEffect.sparkle);
+      expect(find.byType(EffectOverlay), findsOneWidget);
+      await tap(tester, previewEffect(BoothEffect.snow));
       await tester.pump();
-      expect(find.byType(SnowfallOverlay), findsNothing);
-      await tap(tester, previewToggle);
+      expect(overlay(tester), BoothEffect.snow);
+      await tap(tester, previewEffect(BoothEffect.snow));
       await tester.pump();
-      expect(find.byType(SnowfallOverlay), findsOneWidget);
+      expect(overlay(tester), isNull, reason: '고른 효과를 다시 누르면 끈다');
+      await tap(tester, previewEffect(BoothEffect.sparkle));
+      await tester.pump();
+      expect(overlay(tester), BoothEffect.sparkle);
     });
 
-    testWidgets('결과에도 눈을 뿌리고, 끄고 켜도 같은 시드로 다시 합성한다', (tester) async {
+    testWidgets('결과에도 반짝이를 뿌리고, 눈으로 바꾸거나 꺼도 같은 시드로 다시 합성한다', (tester) async {
       await pump(tester);
       await shootAll(tester);
-      expect(composed.single.style.snowSeed, 4242);
-      await tap(tester, stripToggle);
+      expect(composed.single.style.effectSeed, 4242);
+      expect(composed.single.style.effect, BoothEffect.sparkle);
+      await tap(tester, stripEffect(BoothEffect.snow));
       await tester.pump();
       await tester.pump();
-      expect(composed.last.style.snowSeed, isNull);
+      expect(composed.last.style.effect, BoothEffect.snow);
+      expect(composed.last.style.effectSeed, 4242);
+      await tap(tester, stripEffect(BoothEffect.snow));
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.effectSeed, isNull);
       expect(composed.last.shots, composed.first.shots);
-      await tap(tester, stripToggle);
+      await tap(tester, stripEffect(BoothEffect.sparkle));
       await tester.pump();
       await tester.pump();
-      expect(composed.last.style.snowSeed, 4242);
-      // 다른 꾸미기를 바꿔도 시드는 그대로다.
+      expect(composed.last.style.effect, BoothEffect.sparkle);
+      expect(composed.last.style.effectSeed, 4242);
+      // 다른 꾸미기를 바꿔도 효과와 시드는 그대로다.
       await tapFrame(tester, BoothPattern.candy);
       await tester.pump();
       await tester.pump();
-      expect(composed.last.style.snowSeed, 4242);
+      expect(composed.last.style.effect, BoothEffect.sparkle);
+      expect(composed.last.style.effectSeed, 4242);
     });
 
-    testWidgets('미리보기 눈을 끄고 찍으면 결과에도 처음엔 눈이 없다', (tester) async {
+    testWidgets('결과는 처음엔 미리보기 효과를 따른다(끄면 없음, 눈이면 눈)', (tester) async {
       await pump(tester);
       await startCapture(tester);
-      await tap(tester, previewToggle);
+      await tap(tester, previewEffect(BoothEffect.sparkle));
       await tester.pump();
       await tap(tester, shutter);
       await tester.pump();
       await shootRemaining(tester);
       await pickAndFinish(tester);
-      expect(composed.single.style.snowSeed, isNull);
+      expect(composed.single.style.effectSeed, isNull);
+
+      await tap(tester, find.text('다시 찍기'));
+      await tester.pump();
+      await tester.pump();
+      await tap(tester, previewEffect(BoothEffect.snow));
+      await tester.pump();
+      await tap(tester, shutter);
+      await tester.pump();
+      await shootRemaining(tester);
+      await pickAndFinish(tester);
+      expect(composed.last.style.effect, BoothEffect.snow);
+      expect(composed.last.style.effectSeed, 4242);
+    });
+
+    testWidgets('효과를 바꾼 합성이 실패하면 앞 효과로 되돌리고 알린다', (tester) async {
+      await pump(tester);
+      await shootAll(tester);
+      composeHolds = [];
+      await tap(tester, stripEffect(BoothEffect.snow));
+      await tester.pump();
+      composeHolds!.single.completeError(StateError('x'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('효과를 바꾸지 못했어요. 다시 눌러 주세요.'), findsOneWidget);
+      composeHolds = null;
+      // 선택이 반짝이로 돌아가 있어 눈을 다시 누르면 다시 합성한다.
+      await tap(tester, stripEffect(BoothEffect.snow));
+      await tester.pump();
+      await tester.pump();
+      expect(composed.last.style.effect, BoothEffect.snow);
     });
   });
 

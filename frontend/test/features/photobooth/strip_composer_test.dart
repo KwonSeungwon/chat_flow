@@ -454,7 +454,7 @@ void main() {
         caption: '둘이서',
         memo: '첫눈',
         filter: PhotoFilter.mono,
-        snowSeed: 3);
+        effectSeed: 3);
     expect(
         a,
         const StripStyle(
@@ -464,7 +464,7 @@ void main() {
             caption: '둘이서',
             memo: '첫눈',
             filter: PhotoFilter.mono,
-            snowSeed: 3));
+            effectSeed: 3));
     expect(a.withoutStickers(), a);
     expect(
         a,
@@ -475,7 +475,7 @@ void main() {
             caption: '둘이서',
             memo: '첫눈',
             filter: PhotoFilter.mono,
-            snowSeed: 3)));
+            effectSeed: 3)));
     expect(
         a,
         isNot(const StripStyle(
@@ -485,7 +485,7 @@ void main() {
             caption: '둘이서',
             memo: '첫 눈',
             filter: PhotoFilter.mono,
-            snowSeed: 3)));
+            effectSeed: 3)));
   });
 
   test('날짜 문구는 YYYY.MM.DD', () {
@@ -527,7 +527,7 @@ void main() {
     ];
     for (final f in StripFormat.values) {
       final png = await composeStrip(
-          shots, StripStyle(format: f, snowSeed: 7), date,
+          shots, StripStyle(format: f, effectSeed: 7), date,
           fontFamily: 'XmasPreviewFont');
       File('$outDir/format-${f.name}.png').writeAsBytesSync(png);
     }

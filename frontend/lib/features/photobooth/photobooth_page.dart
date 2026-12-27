@@ -77,10 +77,11 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
       _palette.season == BoothSeason.christmas;
   StripFormat _format = StripFormat.values.first;
   PhotoFilter _filter = PhotoFilter.original;
-  // 미리보기에 눈 내리기 / 결과 칸에 눈 뿌리기. 결과의 눈 배치는 [_snowSeed]로 고정한다.
-  bool _snowPreview = true;
-  bool _snowOnStrip = true;
-  int _snowSeed = 0;
+  // 미리보기에 뿌리는 효과 / 결과 칸에 뿌리는 효과(null이면 끔). 새해 반짝이가 기본이다.
+  // 결과의 배치는 [_effectSeed]로 고정한다.
+  BoothEffect? _previewEffect = BoothEffect.sparkle;
+  BoothEffect? _stripEffect = BoothEffect.sparkle;
+  int _effectSeed = 0;
 
   BoothCamera? _camera;
   _Cam _cam = _Cam.loading;
@@ -166,7 +167,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         caption: _caption,
         memo: _memo,
         filter: _filter,
-        snowSeed: _snowOnStrip ? _snowSeed : null,
+        effectSeed: _stripEffect == null ? null : _effectSeed,
+        effect: _stripEffect ?? BoothEffect.sparkle,
         stickers: _stickers,
         backdrop: _useBackdrop ? _backdrop : null,
       );
@@ -176,7 +178,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // 프레임 고르기 없이 바로 촬영 화면에서 시작한다.
-    _snowSeed = ref.read(photoboothSeedProvider)();
+    _effectSeed = ref.read(photoboothSeedProvider)();
     _openCamera();
   }
 
@@ -252,7 +254,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _stickerDebounce?.cancel();
     _stickerDebounce = null;
     _composeGen++;
-    _snowSeed = ref.read(photoboothSeedProvider)();
+    _effectSeed = ref.read(photoboothSeedProvider)();
     setState(() {
       _recomposing = false;
       _stickers = const [];
@@ -462,8 +464,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
   Future<void> _compose(List<Uint8List> shots, {required bool mirror}) async {
     final takenAt = ref.read(photoboothNowProvider)();
     final gen = ++_composeGen;
-    // 결과의 눈은 처음엔 미리보기 설정을 따른다.
-    _snowOnStrip = _snowPreview;
+    // 결과의 효과는 처음엔 미리보기 설정을 따른다.
+    _stripEffect = _previewEffect;
     final style = _style;
     setState(() {
       _composing = true;
@@ -569,8 +571,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
                   ? '출력 형식을 바꾸지 못했어요. 다시 골라 주세요.'
                   : style.filter != shown.filter
                       ? '필터를 바꾸지 못했어요. 다시 골라 주세요.'
-                      : style.snowSeed != shown.snowSeed
-                          ? '눈을 바꾸지 못했어요. 다시 눌러 주세요.'
+                      : style.effectSeed != shown.effectSeed ||
+                              style.effect != shown.effect
+                          ? '효과를 바꾸지 못했어요. 다시 눌러 주세요.'
                           : !listEquals(style.stickers, shown.stickers)
                               ? '스티커를 바꾸지 못했어요. 다시 해 주세요.'
                               : style.caption != shown.caption
@@ -591,7 +594,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _useBackdrop = shown.backdrop != null;
         if (shown.backdrop case final b?) _backdrop = b;
         _filter = shown.filter;
-        _snowOnStrip = shown.snowSeed != null;
+        _stripEffect = shown.effectSeed == null ? null : shown.effect;
         _stickers = shown.stickers;
         _stickersPending = false;
         if (!_stickers.any((s) => s.id == _selectedSticker)) {
@@ -865,8 +868,9 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     _recompose();
   }
 
-  void _toggleStripSnow() {
-    setState(() => _snowOnStrip = !_snowOnStrip);
+  /// 결과 효과 버튼: 다른 효과를 누르면 바꾸고, 켜진 효과를 다시 누르면 끈다.
+  void _toggleStripEffect(BoothEffect e) {
+    setState(() => _stripEffect = _stripEffect == e ? null : e);
     _recompose();
   }
 
@@ -1004,7 +1008,7 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
 
   Widget _filterPicker(
           {required ValueChanged<PhotoFilter> onChanged,
-          required Widget trailing,
+          required List<Widget> trailing,
           WrapAlignment alignment = WrapAlignment.center}) =>
       FilterPicker(
         selected: _filter,
@@ -1023,14 +1027,12 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
             _filterPicker(
               alignment: alignment,
               onChanged: (v) => setState(() => _filter = v),
-              trailing: SnowToggle(
-                key: const Key('photobooth-snow-toggle'),
-                on: _snowPreview,
-                label: '눈',
-                semanticLabel: '미리보기에 눈 내리기',
-                ink: BoothColors.red,
-                subInk: BoothColors.subInk,
-                onChanged: (v) => setState(() => _snowPreview = v),
+              trailing: _effectToggles(
+                keyPrefix: 'photobooth-effect',
+                selected: _previewEffect,
+                semanticPrefix: '미리보기에',
+                onTap: (e) => setState(
+                    () => _previewEffect = _previewEffect == e ? null : e),
               ),
             );
         final wide = isWideBooth(MediaQuery.sizeOf(context));
@@ -1227,7 +1229,8 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
               children: [
                 const ColoredBox(color: BoothColors.placeholder),
                 view,
-                if (_snowPreview && _cam == _Cam.ready) const SnowfallOverlay(),
+                if (_previewEffect case final e? when _cam == _Cam.ready)
+                  EffectOverlay(effect: e),
                 if (_count != null)
                   Center(
                     child: Text('$_count',
@@ -1970,7 +1973,28 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
     );
   }
 
-  /// 패널 순서: 배경지 패턴 → 색 → 출력 형식 → 문구·메모 → 필터·눈 → 스티커.
+  /// 반짝이·눈 버튼. 한 번에 하나만 켜진다.
+  List<Widget> _effectToggles({
+    required String keyPrefix,
+    required BoothEffect? selected,
+    required String semanticPrefix,
+    required ValueChanged<BoothEffect> onTap,
+  }) =>
+      [
+        for (final e in BoothEffect.values)
+          EffectToggle(
+            key: Key('$keyPrefix-${e.name}'),
+            on: selected == e,
+            icon: e.icon,
+            label: e.label,
+            semanticLabel: '$semanticPrefix ${e.label} 뿌리기',
+            ink: BoothColors.red,
+            subInk: BoothColors.subInk,
+            onChanged: (_) => onTap(e),
+          ),
+      ];
+
+  /// 패널 순서: 배경지 패턴 → 색 → 출력 형식 → 문구·메모 → 필터·효과 → 스티커.
   Widget _tools({required bool zoomButton}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2001,14 +2025,11 @@ class _PhotoboothPageState extends ConsumerState<PhotoboothPage>
         _filterPicker(
           alignment: WrapAlignment.start,
           onChanged: _changeResultFilter,
-          trailing: SnowToggle(
-            key: const Key('photobooth-snow-strip'),
-            on: _snowOnStrip,
-            label: '눈',
-            semanticLabel: '사진에 눈 뿌리기',
-            ink: BoothColors.red,
-            subInk: BoothColors.subInk,
-            onChanged: (_) => _toggleStripSnow(),
+          trailing: _effectToggles(
+            keyPrefix: 'photobooth-strip-effect',
+            selected: _stripEffect,
+            semanticPrefix: '사진에',
+            onTap: _toggleStripEffect,
           ),
         ),
         const SizedBox(height: 18),

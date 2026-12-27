@@ -14,7 +14,7 @@ class FilterPicker extends StatelessWidget {
     required this.onChanged,
     required this.ink,
     required this.subInk,
-    this.trailing,
+    this.trailing = const [],
     this.alignment = WrapAlignment.center,
   });
 
@@ -23,8 +23,8 @@ class FilterPicker extends StatelessWidget {
   final Color ink;
   final Color subInk;
 
-  /// 필터 뒤에 같은 줄로 붙이는 버튼(눈 켜기).
-  final Widget? trailing;
+  /// 필터 뒤에 같은 줄로 붙이는 버튼(반짝이·눈 켜기).
+  final List<Widget> trailing;
   final WrapAlignment alignment;
 
   @override
@@ -43,7 +43,7 @@ class FilterPicker extends StatelessWidget {
             subInk: subInk,
             onTap: () => onChanged(f),
           ),
-        if (trailing != null) trailing!,
+        ...trailing,
       ],
     );
   }
@@ -200,11 +200,12 @@ class TimerPicker extends StatelessWidget {
   }
 }
 
-/// 눈 켜기/끄기. 필터 견본과 같은 크기의 원에 눈 아이콘.
-class SnowToggle extends StatelessWidget {
-  const SnowToggle({
+/// 효과(반짝이·눈) 켜기/끄기. 필터 견본과 같은 크기의 원에 효과 아이콘.
+class EffectToggle extends StatelessWidget {
+  const EffectToggle({
     super.key,
     required this.on,
+    required this.icon,
     required this.label,
     required this.semanticLabel,
     required this.ink,
@@ -213,6 +214,7 @@ class SnowToggle extends StatelessWidget {
   });
 
   final bool on;
+  final IconData icon;
   final String label;
   final String semanticLabel;
   final Color ink;
@@ -244,7 +246,7 @@ class SnowToggle extends StatelessWidget {
                       color: on ? ink : ink.withValues(alpha: 0.35),
                       width: on ? 2.5 : 1),
                 ),
-                child: Icon(Icons.ac_unit_rounded,
+                child: Icon(icon,
                     size: 19,
                     color: on
                         ? ThemeData.estimateBrightnessForColor(ink) ==
